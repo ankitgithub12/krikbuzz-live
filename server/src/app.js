@@ -1,0 +1,44 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { config } from './config.js';
+import { prisma } from './lib/prisma.js';
+import { redis } from './lib/redis.js';
+import { apiNotFound, errorHandler } from './middleware/errors.js';
+import { authRouter } from './routes/auth.js';
+import { matchesRouter } from './routes/matches.js';
+
+export function createApp({ engines = new Map() } = {}) {
+  const app = express();
+  app.set('trust proxy', config.TRUST_PROXY);
+  app.disable('x-powered-by');
+  app.use(helmet());
+
+  const api = express.Router();
+  api.use(cors({ origin: config.CORS_ORIGIN, exposedHeaders: ['Retry-After', 'X-Has-More'] }));
+  api.use(express.json({ limit: '10kb' }));
+  api.get('/health', (req, res) => res.json({ status: 'ok' }));
+  /** Checks dependencies, for load balancers. */
+  api.get('/ready', async (req, res) => {
+    const checks = await Promise.allSettled([prisma.$queryRaw`SELECT 1`, redis.ping()]);
+    const [database, cache] = checks.map((c) => c.status === 'fulfilled');
+    res.status(database && cache ? 200 : 503).json({ database, cache });
+  });
+  api.use('/auth', authRouter);
+  api.use('/matches', matchesRouter(engines));
+  api.use(apiNotFound);
+  app.use('/api', api);
+
+  // In production the same process serves the built frontend.
+  const dist = path.join(config.root, 'client/dist');
+  if (fs.existsSync(path.join(dist, 'index.html'))) {
+    app.use('/assets', express.static(path.join(dist, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
+    app.use(express.static(dist, { index: false }));
+    app.get('/{*path}', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(dist, 'index.html')));
+  }
+
+  app.use(errorHandler);
+  return app;
+}

@@ -1,0 +1,143 @@
+# Krikbuzz Live
+
+A real-time cricket match centre: ball-by-ball scores, over predictions, a live leaderboard, moderated fan chat, AI commentary and an assistant that answers questions from recorded match data.
+
+A demo match with the ID `demo` runs forever, with a new ball every 2.5 seconds. Its teams and players are fictional.
+
+## Run it locally
+
+You need Node.js 22 or newer and Docker.
+
+```bash
+npm install
+cp .env.example .env      # then set JWT_SECRET, ADMIN_PASSWORD and GEMINI_API_KEY
+npm run setup             # starts PostgreSQL and Redis, migrates, seeds
+npm run dev               # web on http://localhost:5173, API on http://localhost:4000
+```
+
+PostgreSQL uses port 5434 and Redis 6381, to stay clear of other local installs.
+
+To control the simulator, log in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` and open the match centre.
+
+### Configuration
+
+Every setting is described in [.env.example](.env.example). The server refuses to start with an invalid one.
+
+| Without a `GEMINI_API_KEY` | What happens |
+| --- | --- |
+| Commentary | Every ball gets a rule-based line |
+| Ask the Match | Common questions are answered by backend logic, others get "cannot answer" |
+| Chat | Messages are refused with 503, because they cannot be moderated |
+
+Set `MODERATION_REQUIRED=false` to fall back to the built-in word filter when Gemini is unavailable. Don't use that in public.
+
+A ball every 2.5 seconds is about 24 commentary requests a minute, which can exceed a free Gemini quota. Balls over the limit get rule-based lines. Commentary uses its own model so it does not use up the chat moderation quota.
+
+## Test it
+
+```bash
+npm test                  # needs PostgreSQL and Redis running (npm run infra:up)
+npm run lint
+npm run load:sockets      # 50 Socket.IO clients against a running server
+docker run --rm -i -e BASE_URL=http://host.docker.internal:4000 \
+  grafana/k6:0.54.0 run - < load/match.k6.js    # 50 plain WebSocket clients and REST traffic
+```
+
+Server tests use real PostgreSQL (a separate `krikbuzz_test` database) and Redis. Only Gemini is replaced, by a local HTTP server that speaks its wire format, so the real SDK and error handling are exercised.
+
+Both load tests fail unless every client gets every ball, in order, within one second. Use `BASE_URL` to run them against a deployment.
+
+## API
+
+Errors look like `{"error": {"code": "...", "message": "..."}}`. "Fan" means a `Authorization: Bearer <token>` header is required.
+
+| Endpoint | Access | Notes |
+| --- | --- | --- |
+| `GET /api/health` | Public | `{"status":"ok"}` |
+| `GET /api/ready` | Public | Checks PostgreSQL and Redis |
+| `POST /api/auth/signup`, `/login` | Public | `{token, user}` |
+| `GET /api/auth/me`, `POST /api/auth/logout` | Fan | Logout revokes the token |
+| `GET /api/matches`, `/:id`, `/:id/scorecard` | Public | |
+| `GET /api/matches/:id/balls?since=105` | Public | `{balls}`, oldest first, up to 1000. If `X-Has-More` is `true`, ask again from the last `seq`. Without `since`: the latest balls |
+| `GET /api/matches/:id/commentary` | Public | Newest first, page with `before` |
+| `POST /api/matches/:id/predictions` | Fan | 409 if locked or already predicted |
+| `GET /api/matches/:id/predictions` | Fan | Your history and totals |
+| `GET /api/matches/:id/leaderboard` | Public | Adds your own rank when logged in |
+| `GET /api/matches/:id/chat` | Public | |
+| `POST /api/matches/:id/chat` | Fan | 422 blocked, 429 rate limited, 503 cannot be moderated |
+| `POST /api/matches/:id/ask` | Fan | `{answer}` |
+| `POST /api/matches/:id/simulate` | Admin | `{"action": "start" \| "pause" \| "bowl", "outcome": "SIX"}`. No body means start |
+
+**Numbering.** `over` starts at 1, so the fifth over is `5`, and `overs` holds cricket notation such as `"4.3"`. Innings numbers keep counting as the demo loops: game N is innings 2N-1 and 2N. That is what keeps "one prediction per innings and over" true forever.
+
+**Runs.** `runs` are off the bat, `extras` are not, and `totalRuns` is both.
+
+### Live connection
+
+`/ws?matchId=demo&since=105` accepts both protocols:
+
+- **Socket.IO**, with `path: '/ws'`. Used by the web app.
+- **Plain WebSocket**, one JSON event per message.
+
+Clients get missed balls, then `ready`, then live events: `ball`, `score`, `commentary`, `chat`, `leaderboard`. Socket.IO clients that send a token also get their own `prediction` results. Sockets are receive-only, so nothing can bypass moderation or validation.
+
+## How it works
+
+```
+             one transaction, match row locked
+Engine ──▶ PostgreSQL ──▶ local clients
+                 │
+                 ├──▶ Redis Pub/Sub ──▶ every other server ──▶ its clients
+                 └──▶ BullMQ ──▶ commentary worker ──▶ Gemini, or a rule-based line
+```
+
+**One source of truth.** The scoreboard is recalculated from stored balls by one pure function, [cricket.js](server/src/domain/cricket.js). The browser never adds up runs.
+
+**Sequence numbers.** Each ball locks the match row, takes `lastSeq + 1` and commits. Numbers have no gaps and commit in order. Every server can run the engine: whichever gets the lock bowls, the rest see a recent ball and skip. If one dies, the next takes over.
+
+**Replay to live.** [matchHub.js](server/src/realtime/matchHub.js) buffers a new connection first, then reads the high-water mark, sends missed balls from PostgreSQL, flushes the buffer in order without repeats, and switches to live in the same event-loop tick. It also repairs balls that Pub/Sub lost, repeated or reordered.
+
+**Predictions.** Submitting takes a share lock on the row the engine locks, so nothing slips in after the first ball. A unique constraint stops duplicates, and another on the score's `predictionId` makes double scoring impossible. An over cut short by the end of an innings is scored on the runs it had. One that was never bowled is not counted.
+
+**Grounded AI.** Ask the Match computes a fact sheet, gives Gemini only that, and discards any reply containing a number that is not in it. Then, or when Gemini is down, backend logic answers. The number check cannot catch a wrong name, which relies on the prompt.
+
+**Moderation.** Rate limit, then word filter, then Gemini. If Gemini cannot decide, the message is refused.
+
+```
+server/src/domain      rules, simulator, scoring, grounding (pure functions)
+server/src/services    database, Redis and Gemini operations
+server/src/realtime    sockets, replay, Pub/Sub
+server/src/engine      the ball loop
+server/src/routes      REST API
+client/src             React app
+load                   load tests
+```
+
+## Deploy
+
+The Docker image serves the API, sockets, worker and web app from one port. It migrates and seeds on start.
+
+**Try the production image locally:** `docker compose --profile app up --build`, then open http://localhost:4000.
+
+**Render:** push to GitHub, choose New > Blueprint, pick the repository, and enter `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `GEMINI_API_KEY`. [render.yaml](render.yaml) creates the rest. It uses paid plans, because free instances sleep and would stop the match.
+
+**Anywhere else:** you need a host that runs containers and supports WebSockets, PostgreSQL, and Redis with the `noeviction` policy. Set `TRUST_PROXY` to the number of proxies in front of the app, or every visitor shares one rate limit.
+
+With more than one instance, turn on sticky sessions. The web app connects by WebSocket, but its long-polling fallback has to reach the same instance each time.
+
+After deploying, run `BASE_URL=https://your-app npm run load:sockets`.
+
+## Scaling to 100,000 fans
+
+**The first bottleneck is outbound socket traffic, not the database.** One ball is still one write, however many fans watch. But each ball is sent to everyone, along with a score update: at an assumed 2 KB per fan per ball, 100,000 fans is about 200 MB every 2.5 seconds, or 640 Mbit/s, and Node writes to each socket on a single thread.
+
+In the order problems would appear:
+
+1. **Socket fan-out.** Run a separate socket tier. Assuming 10,000 connections per process (measure this first), that is 10 or more. Redis Pub/Sub sends one message per process, not per fan. Compress, and send score changes instead of full snapshots.
+2. **Reconnect storms.** A deploy makes everyone replay at once. Keep the last few hundred balls in a Redis stream so replays rarely reach PostgreSQL, and drain connections gradually. Clients already spread out their retries.
+3. **Chat.** Every message goes to everyone, so its cost grows with fans squared. Split chat into rooms and send messages in batches.
+4. **Prediction bursts.** Most arrive in the seconds before an over. Add PgBouncer, then accept them through a queue that records arrival time.
+5. **Leaderboard.** Move ranking from SQL to a Redis sorted set, with PostgreSQL still the record.
+6. **Growth.** The demo stores about 35,000 balls a day. Partition `Ball` and `Commentary` by date and archive old games.
+
+Commentary can move out today: set `WORKER_INLINE=false` and run `npm run worker -w server`.

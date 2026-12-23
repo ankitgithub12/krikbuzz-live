@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-night: #070d1c;
+  --color-field: #0e1830;
+  --color-raised: #17233f;
+  --color-line: #26355a;
+  --color-ink: #eaf0fc;
+  --color-muted: #9aa9c9;
+  --color-pitch: #2bff88;
+  --color-wicket: #ff6478;
+  --color-extra: #ffc94d;
+  --color-boundary: #7cc4ff;
+
+  --animate-land: land 420ms cubic-bezier(0.2, 1.4, 0.4, 1);
+  --animate-live: live 1.8s ease-out infinite;
+
+  @keyframes land {
+    from { transform: translateY(-14px) scale(0.7); opacity: 0; }
+  }
+  @keyframes live {
+    0% { box-shadow: 0 0 0 0 rgb(43 255 136 / 0.55); }
+    70%, 100% { box-shadow: 0 0 0 9px rgb(43 255 136 / 0); }
+  }
+}
+
+@layer base {
+  html { color-scheme: dark; }
+  body {
+    @apply bg-night font-sans text-ink antialiased;
+    background-image: radial-gradient(90rem 40rem at 50% -18rem, #14264d, transparent);
+    background-repeat: no-repeat;
+  }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-pitch; }
+  button { cursor: pointer; }
+}
+
+/* Scoreboard digits: Archivo pushed wide, with fixed-width numerals. */
+@utility score {
+  font-stretch: 118%;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.02em;
+}
+@utility panel {
+  @apply rounded-2xl border border-line/70 bg-field;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

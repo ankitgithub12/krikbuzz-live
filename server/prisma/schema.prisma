@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  FAN
+  ADMIN
+}
+
+enum SimulatorStatus {
+  RUNNING
+  PAUSED
+}
+
+enum InningsStatus {
+  LIVE
+  COMPLETED
+}
+
+enum ExtraType {
+  WIDE
+  NO_BALL
+  BYE
+  LEG_BYE
+}
+
+enum WicketType {
+  BOWLED
+  CAUGHT
+  LBW
+  RUN_OUT
+  STUMPED
+}
+
+enum PredictionStatus {
+  PENDING
+  SCORED
+  VOID
+}
+
+enum CommentarySource {
+  AI
+  FALLBACK
+}
+
+model User {
+  id           String            @id @default(uuid()) @db.Uuid
+  email        String            @unique
+  passwordHash String
+  name         String
+  role         Role              @default(FAN)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @db.Timestamptz(3)
+  predictions  Prediction[]
+  scores       PredictionScore[]
+  messages     ChatMessage[]
+}
+
+model Team {
+  id             String    @id
+  name           String
+  shortName      String
+  color          String
+  players        Player[]
+  homeMatches    Match[]   @relation("homeTeam")
+  awayMatches    Match[]   @relation("awayTeam")
+  battingInnings Innings[] @relation("battingTeam")
+  bowlingInnings Innings[] @relation("bowlingTeam")
+}
+
+model Player {
+  id           String  @id
+  teamId       String
+  name         String
+  battingOrder Int
+  canBowl      Boolean @default(false)
+  team         Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  ballsFaced   Ball[]  @relation("striker")
+  ballsAtOther Ball[]  @relation("nonStriker")
+  ballsBowled  Ball[]  @relation("bowler")
+  dismissals   Ball[]  @relation("dismissed")
+  fielded      Ball[]  @relation("fielder")
+
+  @@unique([teamId, battingOrder])
+}
+
+/// `lastSeq` is the only source of ball sequence numbers. It is incremented
+/// under a row lock, so commit order and sequence order are the same.
+model Match {
+  id              String            @id
+  title           String
+  venue           String
+  homeTeamId      String
+  awayTeamId      String
+  oversPerInnings Int               @default(20)
+  simulatorStatus SimulatorStatus   @default(RUNNING)
+  lastSeq         Int               @default(0)
+  createdAt       DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @db.Timestamptz(3)
+  homeTeam        Team              @relation("homeTeam", fields: [homeTeamId], references: [id])
+  awayTeam        Team              @relation("awayTeam", fields: [awayTeamId], references: [id])
+  innings         Innings[]
+  balls           Ball[]
+  predictions     Prediction[]
+  scores          PredictionScore[]
+  messages        ChatMessage[]
+  commentary      Commentary[]
+}
+
+/// Innings numbers never restart: the demo match loops forever, so game N is
+/// innings 2N-1 and 2N. That keeps (user, match, innings, over) unique.
+model Innings {
+  id            String        @id @default(uuid()) @db.Uuid
+  matchId       String
+  number        Int
+  battingTeamId String
+  bowlingTeamId String
+  target        Int?
+  status        InningsStatus @default(LIVE)
+  startedAt     DateTime      @default(now()) @db.Timestamptz(3)
+  completedAt   DateTime?     @db.Timestamptz(3)
+  match         Match         @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  battingTeam   Team          @relation("battingTeam", fields: [battingTeamId], references: [id])
+  bowlingTeam   Team          @relation("bowlingTeam", fields: [bowlingTeamId], references: [id])
+  balls         Ball[]
+
+  @@unique([matchId, number])
+}
+
+model Ball {
+  id                String      @id @default(uuid()) @db.Uuid
+  matchId           String
+  seq               Int
+  inningsId         String      @db.Uuid
+  inningsNumber     Int
+  /// 1-based over number: the fifth over is 5.
+  over              Int
+  /// Legal ball number in the over (1-6). An illegal delivery carries the
+  /// number of the legal ball that still has to be bowled.
+  ball              Int
+  isLegal           Boolean
+  /// Runs off the bat.
+  runs              Int
+  extras            Int         @default(0)
+  extraType         ExtraType?
+  isWicket          Boolean     @default(false)
+  wicketType        WicketType?
+  dismissedPlayerId String?
+  fielderId         String?
+  strikerId         String
+  nonStrikerId      String
+  bowlerId          String
+  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
+  match             Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  innings           Innings     @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+  striker           Player      @relation("striker", fields: [strikerId], references: [id])
+  nonStriker        Player      @relation("nonStriker", fields: [nonStrikerId], references: [id])
+  bowler            Player      @relation("bowler", fields: [bowlerId], references: [id])
+  dismissedPlayer   Player?     @relation("dismissed", fields: [dismissedPlayerId], references: [id])
+  fielder           Player?     @relation("fielder", fields: [fielderId], references: [id])
+  commentary        Commentary?
+
+  @@unique([matchId, seq])
+  @@index([inningsId, seq])
+  @@index([matchId, inningsNumber, over])
+}
+
+model Commentary {
+  id        String           @id @default(uuid()) @db.Uuid
+  ballId    String           @unique @db.Uuid
+  matchId   String
+  seq       Int
+  text      String
+  source    CommentarySource
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  ball      Ball             @relation(fields: [ballId], references: [id], onDelete: Cascade)
+  match     Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, seq(sort: Desc)])
+}
+
+model Prediction {
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String           @db.Uuid
+  matchId       String
+  inningsNumber Int
+  over          Int
+  bucket        String
+  status        PredictionStatus @default(PENDING)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match         Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  score         PredictionScore?
+
+  @@unique([userId, matchId, inningsNumber, over])
+  @@index([matchId, status, inningsNumber, over])
+}
+
+/// One row per scored prediction. The unique predictionId makes double
+/// scoring impossible even if two processes score the same over.
+model PredictionScore {
+  id           String     @id @default(uuid()) @db.Uuid
+  predictionId String     @unique @db.Uuid
+  userId       String     @db.Uuid
+  matchId      String
+  actualRuns   Int
+  actualBucket String
+  points       Int
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  prediction   Prediction @relation(fields: [predictionId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match        Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, userId, points])
+}
+
+model ChatMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  matchId   String
+  userId    String   @db.Uuid
+  text      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, createdAt(sort: Desc)])
+}

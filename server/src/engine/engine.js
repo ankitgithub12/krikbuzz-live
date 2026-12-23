@@ -1,0 +1,78 @@
+import { BALLS_PER_OVER } from '../domain/cricket.js';
+import { logger } from '../lib/logger.js';
+import { publish } from '../realtime/bus.js';
+import { bowlBall } from '../services/balls.js';
+import { enqueueCommentary } from '../services/commentary.js';
+import { refreshSnapshot } from '../services/matches.js';
+import { getLeaderboard, settlePredictions } from '../services/predictions.js';
+
+/**
+ * Bowls the demo match and announces what happened.
+ *
+ * Every server can run an engine: the database decides who bowls each ball
+ * (see bowlBall), so if one server dies another carries on without a gap.
+ */
+export function createEngine({ matchId, intervalMs, realtime }) {
+  let timer = null;
+  let stopped = true;
+  let inFlight = Promise.resolve();
+
+  /** Runs only after the ball is committed. Nothing here can undo or delay it. */
+  async function announce(event) {
+    await realtime.deliverLocally(matchId, event);
+    await publish(matchId, event);
+    enqueueCommentary(event).catch((error) => logger.warn({ err: error.message }, 'commentary not queued'));
+    const snapshot = await refreshSnapshot(matchId);
+    await publish(matchId, { type: 'score', matchId, snapshot });
+    if ((event.isLegal && event.ball === BALLS_PER_OVER) || snapshot.innings.isComplete) await settle();
+  }
+
+  async function settle() {
+    const results = await settlePredictions(matchId);
+    if (results.length === 0) return;
+    for (const { userId, ...result } of results) {
+      realtime.notifyUser(userId, { type: 'prediction', matchId, ...result });
+    }
+    const leaderboard = (await getLeaderboard(matchId)).slice(0, 10);
+    await publish(matchId, { type: 'leaderboard', matchId, leaderboard });
+  }
+
+  async function bowl(options = {}) {
+    const event = await bowlBall({ matchId, ...options });
+    if (event) {
+      await announce(event).catch((error) => logger.error({ err: error, seq: event.seq }, 'announce failed'));
+    }
+    return event;
+  }
+
+  /** Fixed cadence: the time a ball takes to process is not added to the gap. */
+  function schedule(dueAt) {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      inFlight = bowl({ onlyIfRunning: true, minGapMs: intervalMs * 0.8 })
+        .catch((error) => logger.error({ err: error }, 'engine tick failed'))
+        .finally(() => schedule(Math.max(dueAt + intervalMs, Date.now())));
+    }, Math.max(0, dueAt - Date.now()));
+  }
+
+  return {
+    bowl,
+    async start() {
+      if (!stopped) return;
+      stopped = false;
+      await settle().catch((error) => logger.error({ err: error }, 'settling on start failed'));
+      schedule(Date.now());
+    },
+    async stop() {
+      stopped = true;
+      clearTimeout(timer);
+      await inFlight;
+    },
+    /** Tell clients about a pause or resume. */
+    async announceStatus() {
+      const snapshot = await refreshSnapshot(matchId);
+      await publish(matchId, { type: 'score', matchId, snapshot });
+      return snapshot;
+    },
+  };
+}

@@ -1,0 +1,77 @@
+name: CI
+
+# develop: every push is tested.
+# main: tested again, then Render deploys it if these checks pass (see render.yaml).
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Let runs on main finish, because a deploy waits for them.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # Same ports and credentials as docker-compose.yml
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: krikbuzz
+          POSTGRES_PASSWORD: krikbuzz_local
+          POSTGRES_DB: krikbuzz_test
+        ports: ["5434:5432"]
+        options: --health-cmd "pg_isready -U krikbuzz -d krikbuzz_test" --health-interval 3s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6381:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  image:
+    name: Production image with 50 clients
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Create a throwaway configuration
+        run: |
+          {
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "ADMIN_EMAIL=ci@example.com"
+            echo "ADMIN_PASSWORD=$(openssl rand -hex 16)"
+          } > .env
+      - name: Start the app
+        run: docker compose --profile app up -d --build --wait --wait-timeout 120
+      - name: Check that every client gets every ball
+        run: npm run load:sockets
+        env:
+          CLIENTS: 50
+          SECONDS: 20
+      - name: Show logs
+        if: failure()
+        run: docker compose --profile app logs --tail 100

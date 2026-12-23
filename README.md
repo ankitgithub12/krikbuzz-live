@@ -113,6 +113,16 @@ client/src             React app
 load                   load tests
 ```
 
+## Branches and CI/CD
+
+Work on `develop`. `main` is what gets deployed.
+
+1. Push to `develop`. GitHub Actions lints, tests and builds, then runs 50 clients against the production image.
+2. When it passes, open a pull request from `develop` to `main` and merge it.
+3. The checks run again on `main`. Render deploys only if they pass.
+
+The pipeline is [.github/workflows/ci.yml](.github/workflows/ci.yml). It needs no secrets: deploy settings live in Render.
+
 ## Deploy
 
 The Docker image serves the API, sockets, worker and web app from one port. It migrates and seeds on start.

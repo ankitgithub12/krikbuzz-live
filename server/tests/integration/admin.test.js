@@ -77,15 +77,20 @@ describe('moderating', () => {
 });
 
 describe('looking around', () => {
-  it('finds fans by name or email and never sends password data', async () => {
+  // The admin login is published in the README, so nothing here may reveal an address.
+  it('finds fans by name or full email, hiding addresses and password data', async () => {
     const fan = await t.user({ name: 'Zebedee Quill' });
     await mute(admin, fan.id);
-    for (const search of ['zebedee', fan.email.slice(0, 13)]) {
-      const { users } = (await t.api.get('/api/admin/users').query({ search }).set(admin.auth)).body;
-      const found = users.find((u) => u.id === fan.id);
-      expect(found).toMatchObject({ name: 'Zebedee Quill', email: fan.email, role: 'FAN', muted: true });
+    const search = async (term) => (await t.api.get('/api/admin/users').query({ search: term }).set(admin.auth)).body.users;
+    for (const term of ['zebedee', fan.email.toUpperCase()]) {
+      const users = await search(term);
+      const hidden = `${fan.email[0]}***@${fan.email.split('@')[1]}`;
+      expect(users.find((u) => u.id === fan.id)).toMatchObject({ name: 'Zebedee Quill', email: hidden, role: 'FAN', muted: true });
+      expect(JSON.stringify(users)).not.toContain(fan.email);
       expect(JSON.stringify(users)).not.toMatch(/password/i);
     }
+    // Part of an address must find nothing, or it could be guessed letter by letter.
+    expect((await search(fan.email.slice(0, 13))).map((u) => u.id)).not.toContain(fan.id);
     const { users } = (await t.api.get('/api/admin/users').set(admin.auth)).body;
     expect(users.length).toBeLessThanOrEqual(50);
   });

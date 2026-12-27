@@ -35,15 +35,20 @@ export async function getOverview(matchId) {
   };
 }
 
+/** a***@example.com: enough to tell accounts apart, not enough to write to anyone. */
+const maskEmail = (email) => email.replace(/^(.).*@/, '$1***@');
+
 export async function listUsers(search) {
-  const contains = { contains: search, mode: 'insensitive' };
+  const name = { contains: search, mode: 'insensitive' };
+  // Addresses match only in full, so a hidden one cannot be guessed letter by letter.
+  const email = { equals: search, mode: 'insensitive' };
   const users = await prisma.user.findMany({
-    where: search ? { OR: [{ name: contains }, { email: contains }] } : undefined,
+    where: search ? { OR: [{ name }, { email }] } : undefined,
     orderBy: { createdAt: 'desc' },
     take: USERS_SHOWN,
     select: { id: true, name: true, email: true, role: true, createdAt: true, mutedAt: true },
   });
-  return users.map(({ mutedAt, ...user }) => ({ ...user, muted: mutedAt !== null }));
+  return users.map(({ mutedAt, email: address, ...user }) => ({ ...user, email: maskEmail(address), muted: mutedAt !== null }));
 }
 
 export async function setMuted(userId, muted) {

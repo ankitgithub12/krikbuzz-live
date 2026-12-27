@@ -11,9 +11,11 @@ A demo match with the ID `demo` runs forever, with a new ball every 2.5 seconds.
 | Role | Email | Password |
 | --- | --- | --- |
 | Fan | `demo.fan@example.com` | `krikbuzz-demo-fan` |
+| Admin | `admin@example.com` | `qJhSN2CHAb-7l033` |
 
-You can also sign up with your own details. The admin login is not published, because an admin can
-pause the match for everyone: it comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+You can also sign up with your own details. The admin login is here so the admin features can be
+reviewed: log in and press **Admin** in the header. Please leave the match running when you finish.
+Fans' email addresses are hidden from the Admin page.
 
 Design, data model and trade-offs: [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -143,7 +145,7 @@ Errors look like `{"error": {"code": "...", "message": "..."}}`. "Fan" means a `
 | `GET /api/matches/:id/chat` | Public | |
 | `POST /api/matches/:id/chat` | Fan | 422 blocked, 429 rate limited, 503 cannot be moderated |
 | `POST /api/matches/:id/ask` | Fan | `{answer}` |
-| `GET /api/admin/matches/:id/overview`, `GET /api/admin/users?search=` | Admin | Counts, AI status, and users |
+| `GET /api/admin/matches/:id/overview`, `GET /api/admin/users?search=` | Admin | Counts, AI status, and users (emails hidden) |
 | `PUT /api/admin/users/:id/mute`, `DELETE /api/admin/matches/:id/messages/:messageId` | Admin | `{muted}`; delete a chat message for everyone |
 | `PUT /api/admin/matches/:id/speed` | Admin | `{ballIntervalMs}`, 1000 to 3000, or null for the default |
 | `POST /api/matches/:id/simulate` | Admin | `{"action": "start" \| "pause" \| "restart" \| "bowl", "outcome": "SIX"}`. No body means start. `restart` ends the game and begins the next, keeping all history |

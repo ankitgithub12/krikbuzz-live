@@ -58,7 +58,7 @@ export function useLiveMatch(matchId) {
       }
       store.setConnection('live');
       // Chat, tables and commentary are not replayed, so fetch what we may have missed.
-      for (const name of ['chat', 'leaderboard', 'scorecard', 'predictions', 'questions']) queryClient.invalidateQueries(keys(name));
+      for (const name of ['chat', 'leaderboard', 'scorecard', 'predictions', 'questions', 'summaries']) queryClient.invalidateQueries(keys(name));
     });
     socket.on('disconnect', () => !closed && store.setConnection('reconnecting'));
     socket.on('connect_error', () => {
@@ -80,6 +80,7 @@ export function useLiveMatch(matchId) {
         !old || old.some((m) => m.id === message.id) ? old : [...old, message].slice(-200),
       ),
     );
+    socket.on('summary', () => queryClient.invalidateQueries(keys('summaries')));
     socket.on('reaction', ({ messageId, reactions }) =>
       // Counts only: which ones are mine does not change when someone else reacts.
       queryClient.setQueriesData({ queryKey: ['chat', matchId] }, (old) =>

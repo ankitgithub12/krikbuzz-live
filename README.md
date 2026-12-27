@@ -62,6 +62,7 @@ Errors look like `{"error": {"code": "...", "message": "..."}}`. "Fan" means a `
 | `POST /api/auth/oauth` | Public | `{provider: "google" \| "apple", idToken}` |
 | `GET /api/matches/:id/questions`, `POST /:id/picks` | Public / Fan | Powerplay, boundary, winner and batter questions |
 | `POST /api/matches/:id/chat/:messageId/reactions` | Fan | `{kind: "fire" \| "like" \| "cricket"}`, toggles |
+| `GET /api/matches/:id/summaries` | Public | Last two finished innings. AI-written, or from the scorecard if the model is unavailable |
 | `GET /api/matches/:id/online` | Public | Connections watching, across instances |
 | `GET /api/push/key`, `POST /subscribe`, `/unsubscribe`, `/latest` | Mixed | Web Push alerts |
 | `GET /api/matches`, `/:id`, `/:id/scorecard` | Public | |
@@ -112,6 +113,13 @@ settings in `.env.example` are filled in.
 | Predictions, question answers | 30 a minute per fan, each |
 | Reactions, "Ask the match" | 20 per 10 seconds, 10 a minute per fan |
 | Live connections | `WS_MAX_PER_IP` (200) open per address, per server |
+
+## Offline and voice
+
+The built app installs as a PWA. A service worker keeps the app, the score and the
+scorecard readable without a connection, and stores nothing that depends on who is
+logged in. "Ask the match" has a microphone button in browsers with speech
+recognition (Chrome, Edge, Safari); the audio is handled by the browser's own service.
 
 ## How it works
 

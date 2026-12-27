@@ -4,6 +4,7 @@ import { publish } from '../realtime/bus.js';
 import { bowlBall } from '../services/balls.js';
 import { enqueueCommentary } from '../services/commentary.js';
 import { alertOnBall, alertOnRanks } from '../services/push.js';
+import { writeSummary } from '../services/summaries.js';
 import { refreshSnapshot } from '../services/matches.js';
 import { getLeaderboard, settlePredictions, settleQuestions } from '../services/predictions.js';
 
@@ -27,6 +28,10 @@ export function createEngine({ matchId, intervalMs, realtime }) {
     await publish(matchId, { type: 'score', matchId, snapshot });
     // Not awaited: a slow push service must not slow the game.
     alertOnBall(matchId, event, snapshot).catch((error) => logger.warn({ err: error.message }, 'alerts not sent'));
+    if (snapshot.innings.isComplete) {
+      // Not awaited either: the model can take seconds.
+      writeSummary(matchId, snapshot.innings.number).catch((error) => logger.warn({ err: error.message }, 'summary not written'));
+    }
     if ((event.isLegal && event.ball === BALLS_PER_OVER) || snapshot.innings.isComplete) await settle();
   }
 

@@ -62,6 +62,7 @@ Errors look like `{"error": {"code": "...", "message": "..."}}`. "Fan" means a `
 | `POST /api/auth/oauth` | Public | `{provider: "google" \| "apple", idToken}` |
 | `GET /api/matches/:id/questions`, `POST /:id/picks` | Public / Fan | Powerplay, boundary, winner and batter questions |
 | `POST /api/matches/:id/chat/:messageId/reactions` | Fan | `{kind: "fire" \| "like" \| "cricket"}`, toggles |
+| `GET /api/matches/:id/summaries` | Public | Last two finished innings. AI-written, or from the scorecard if the model is unavailable |
 | `GET /api/matches/:id/online` | Public | Connections watching, across instances |
 | `GET /api/push/key`, `POST /subscribe`, `/unsubscribe`, `/latest` | Mixed | Web Push alerts |
 | `GET /api/matches`, `/:id`, `/:id/scorecard` | Public | |

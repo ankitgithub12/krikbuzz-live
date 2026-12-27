@@ -14,6 +14,7 @@ import { getMatchOrThrow, getScorecard, getSnapshot, listMatches } from '../serv
 import { getQuestions, PICK_KINDS, submitPick } from '../services/picks.js';
 import { getPlayer, getSquads } from '../services/players.js';
 import { countOnline } from '../services/presence.js';
+import { listSummaries } from '../services/summaries.js';
 import { crowdSplit, getLeaderboard, getStanding, listPredictions, submitPrediction } from '../services/predictions.js';
 
 const MAX_BALLS = 1000;
@@ -147,6 +148,11 @@ export function matchesRouter(engines) {
     const messageId = z.uuid().safeParse(req.params.messageId);
     if (!messageId.success) throw notFound('Message');
     res.json(await toggleReaction({ userId: req.user.id, matchId: req.params.id, messageId: messageId.data, kind }));
+  });
+
+  router.get('/:id/summaries', async (req, res) => {
+    await getMatchOrThrow(req.params.id);
+    res.json({ summaries: await listSummaries(req.params.id) });
   });
 
   router.get('/:id/online', async (req, res) => {

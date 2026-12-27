@@ -28,12 +28,15 @@ export async function getMatchOrThrow(id) {
 }
 
 /** Load the current game (one or two innings) and recalculate it from its balls. */
-export async function loadGame(matchId) {
+export async function loadGame(matchId, upTo) {
   const match = await getMatchOrThrow(matchId);
-  const latest = await prisma.innings.findFirst({ where: { matchId }, orderBy: { number: 'desc' } });
+  const latest = await prisma.innings.findFirst({
+    where: { matchId, ...(upTo && { number: upTo }) },
+    orderBy: { number: 'desc' },
+  });
   const rows = latest
     ? await prisma.innings.findMany({
-        where: { matchId, number: { gte: latest.number % 2 === 1 ? latest.number : latest.number - 1 } },
+        where: { matchId, number: { gte: latest.number % 2 === 1 ? latest.number : latest.number - 1, lte: latest.number } },
         orderBy: { number: 'asc' },
         include: { balls: { orderBy: { seq: 'asc' } } },
       })

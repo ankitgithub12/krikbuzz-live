@@ -108,12 +108,20 @@ describe('ball speed', () => {
   const speed = (ballIntervalMs) => t.api.put(`/api/admin/matches/${t.matchId}/speed`).set(admin.auth).send({ ballIntervalMs });
 
   it('is stored for every server, within sensible limits', async () => {
-    expect((await speed(5000)).status).toBe(200);
-    expect((await prisma.match.findUnique({ where: { id: t.matchId } })).ballIntervalMs).toBe(5000);
-    expect((await overview()).ballIntervalMs).toBe(5000);
-    expect(await t.engine.interval()).toBe(5000);
-    for (const bad of [500, 60_000, 'fast', 1500.5]) expect((await speed(bad)).status, String(bad)).toBe(400);
+    expect((await speed(2000)).status).toBe(200);
+    expect((await prisma.match.findUnique({ where: { id: t.matchId } })).ballIntervalMs).toBe(2000);
+    expect((await overview()).ballIntervalMs).toBe(2000);
+    expect(await t.engine.interval()).toBe(2000);
+    for (const bad of [500, 3001, 'fast', 1500.5]) expect((await speed(bad)).status, String(bad)).toBe(400);
     await speed(null);
     expect(await t.engine.interval()).toBe(2500);
+  });
+
+  // The contract asks for a ball at least every 3 seconds, whatever was stored earlier.
+  it('never leaves more than 3 seconds between balls', async () => {
+    await prisma.match.update({ where: { id: t.matchId }, data: { ballIntervalMs: 10_000 } });
+    expect(await t.engine.interval()).toBe(3000);
+    expect((await overview()).ballIntervalMs).toBe(3000);
+    await speed(null);
   });
 });

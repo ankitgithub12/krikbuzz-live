@@ -11,7 +11,7 @@ import { cn, DEMO_MATCH_ID, plural } from '@/lib/utils';
 import { useAuth } from '@/stores/auth';
 
 const TABS = [['overview', 'Overview'], ['chat', 'Chat'], ['users', 'Users'], ['match', 'Match']];
-const SPEEDS = [[1000, 'Every second'], [2500, 'Every 2.5 seconds'], [5000, 'Every 5 seconds'], [10000, 'Every 10 seconds']];
+const SPEEDS = [[1000, 'Every second'], [2000, 'Every 2 seconds'], [2500, 'Every 2.5 seconds'], [3000, 'Every 3 seconds']];
 const CHAT = {
   ok: ['Messages are being checked by AI.', false],
   refusing: ['Chat is refusing messages: no AI provider is answering. Check your credit or daily limit.', true],

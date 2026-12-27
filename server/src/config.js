@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
+/** The contract asks for at least one ball every 3 seconds. */
+export const MAX_BALL_INTERVAL_MS = 3000;
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 dotenv.config({ path: path.join(root, '.env'), quiet: true });
 
@@ -25,7 +28,7 @@ const schema = z.object({
   JWT_EXPIRES_IN: z.string().default('7d'),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(14).default(11),
   AUTH_ATTEMPTS_PER_MINUTE: z.coerce.number().int().default(100),
-  BALL_INTERVAL_MS: z.coerce.number().int().min(100).max(3000).default(2500),
+  BALL_INTERVAL_MS: z.coerce.number().int().min(100).max(MAX_BALL_INTERVAL_MS).default(2500),
   ENGINE_ENABLED: flag(true),
   WORKER_INLINE: flag(true),
   GEMINI_API_KEY: optional,

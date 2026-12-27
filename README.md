@@ -123,12 +123,34 @@ recognition (Chrome, Edge, Safari); the audio is handled by the browser's own se
 
 ## How it works
 
-```
-             one transaction, match row locked
-Engine ──▶ PostgreSQL ──▶ local clients
-                 │
-                 ├──▶ Redis Pub/Sub ──▶ every other server ──▶ its clients
-                 └──▶ BullMQ ──▶ commentary worker ──▶ Gemini, or a rule-based line
+```mermaid
+flowchart LR
+  fans["Fans' browsers<br/>React app, service worker"]
+  subgraph server["App server, one or more"]
+    api["REST API<br/>auth, predictions, chat, Ask"]
+    live["Live delivery<br/>Socket.IO and /ws, replay"]
+    engine["Match engine<br/>one ball every 2.5 s"]
+    worker["Commentary worker"]
+  end
+  db[("PostgreSQL<br/>balls, users, picks")]
+  redis[("Redis<br/>Pub/Sub, queue, rate limits, cache")]
+  gemini["Gemini"]
+  push["Browser push service"]
+
+  fans -->|HTTPS| api
+  live -->|WebSocket| fans
+  engine -->|store ball, row locked| db
+  engine -->|publish| redis
+  redis -->|every server| live
+  live -->|replay missed balls| db
+  api --> db
+  api --> redis
+  api -->|moderate, answer| gemini
+  redis -->|jobs| worker
+  worker -->|one line per ball| gemini
+  engine -->|innings summary| gemini
+  engine -->|alerts| push
+  push --> fans
 ```
 
 **One source of truth.** The scoreboard is recalculated from stored balls by one pure function, [cricket.js](server/src/domain/cricket.js). The browser never adds up runs.
@@ -177,13 +199,40 @@ With more than one instance, turn on sticky sessions. The web app connects by We
 
 After deploying, run `BASE_URL=https://your-app npm run load:sockets`.
 
+## Load test
+
+[socket-clients.js](load/socket-clients.js) opens real Socket.IO clients and checks that each one
+gets every ball, in order, within 1 second. One app process, a ball every 2.5 seconds, 30 seconds
+of listening per size:
+
+| Clients | Median | 95th percentile | Slowest | Server CPU (one core) | Memory | Within 1 s |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 500 | 45 ms | 284 ms | 309 ms | 11% | 108 MB | Yes |
+| 2,000 | 106 ms | 402 ms | 650 ms | 23% | 158 MB | Yes |
+| 3,000 | 180 ms | 749 ms | 957 ms | 49% | 165 MB | Yes, only just |
+| 5,000 | 342 ms | 1,337 ms | 2,371 ms | 124% | 338 MB | No |
+| 10,000 | 896 ms | 1,480 ms | 1,767 ms | 93% | 307 MB | No |
+
+Figures are the worst of the client processes. CPU and memory are one 5-second sample, so treat
+them as rough. At every size, every client received every ball in order.
+
+**What this does and does not show.** It ran on a laptop (Intel i5-10210U, 16 GB) that also ran
+the clients, PostgreSQL, Redis and other containers, so the clients competed with the server for
+CPU. It does not include a real network. Gemini was off and nobody was chatting or predicting.
+A dedicated server should do better, but that has not been measured.
+
+To repeat it, start the app with `WS_MAX_PER_IP` raised, then run
+`CLIENTS=2000 SECONDS=30 npm run load:sockets`.
+
 ## Scaling to 100,000 fans
 
 **The first bottleneck is outbound socket traffic, not the database.** One ball is still one write, however many fans watch. But each ball is sent to everyone, along with a score update: at an assumed 2 KB per fan per ball, 100,000 fans is about 200 MB every 2.5 seconds, or 640 Mbit/s, and Node writes to each socket on a single thread.
 
 In the order problems would appear:
 
-1. **Socket fan-out.** Run a separate socket tier. Assuming 10,000 connections per process (measure this first), that is 10 or more. Redis Pub/Sub sends one message per process, not per fan. Compress, and send score changes instead of full snapshots.
+1. **Socket fan-out.** Run a separate socket tier. In the load test above one process stayed within
+   1 second at 3,000 clients and not at 5,000, so at that rate it takes about 35 processes. Fewer
+   should do on server hardware, but measure that first. Redis Pub/Sub sends one message per process, not per fan. Compress, and send score changes instead of full snapshots.
 2. **Reconnect storms.** A deploy makes everyone replay at once. Keep the last few hundred balls in a Redis stream so replays rarely reach PostgreSQL, and drain connections gradually. Clients already spread out their retries.
 3. **Chat.** Every message goes to everyone, so its cost grows with fans squared. Split chat into rooms and send messages in batches.
 4. **Prediction bursts.** Most arrive in the seconds before an over. Add PgBouncer, then accept them through a queue that records arrival time.

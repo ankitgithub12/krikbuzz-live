@@ -65,6 +65,37 @@ export async function fetchRecentBallEvents(matchId, limit) {
   return rows.reverse().map(toBallEvent);
 }
 
+/**
+ * Give up the game being played and set up the next one from ball one. Nothing
+ * is deleted. Pressing it again before a ball is bowled changes nothing.
+ */
+export async function restartGame(matchId) {
+  await prisma.$transaction(async (tx) => {
+    const [match] = await tx.$queryRaw`
+      SELECT id, "homeTeamId", "awayTeamId" FROM "Match" WHERE id = ${matchId} FOR UPDATE`;
+    if (!match) throw notFound('Match');
+    await tx.match.update({ where: { id: matchId }, data: { simulatorStatus: 'RUNNING' } });
+
+    const latest = await tx.innings.findFirst({
+      where: { matchId },
+      orderBy: { number: 'desc' },
+      include: { _count: { select: { balls: true } } },
+    });
+    if (!latest || latest._count.balls === 0) return;
+    if (latest.status === 'LIVE') {
+      await tx.innings.update({ where: { id: latest.id }, data: { status: 'COMPLETED', completedAt: new Date() } });
+    }
+    // Given up during the first innings, so the chase is skipped and its number with it.
+    const skipped = latest.number % 2 === 1 ? latest.number + 1 : null;
+    if (skipped) {
+      const where = { matchId, inningsNumber: skipped, status: 'PENDING' };
+      await tx.pick.updateMany({ where, data: { status: 'VOID' } });
+      await tx.prediction.updateMany({ where, data: { status: 'VOID' } });
+    }
+    await openNextInnings(tx, match, { number: skipped ?? latest.number }, 0);
+  });
+}
+
 export async function latestSeq(matchId) {
   const match = await prisma.match.findUnique({ where: { id: matchId }, select: { lastSeq: true } });
   return match?.lastSeq ?? 0;

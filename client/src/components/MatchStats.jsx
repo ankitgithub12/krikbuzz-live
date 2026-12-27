@@ -34,6 +34,7 @@ function toRows(innings) {
       row[`runs${n}`] = over.runs;
       row[`total${n}`] = totals[n];
       row[`wickets${n}`] = over.wickets;
+      row[`rate${n}`] = over.runRate;
     });
     return row;
   });
@@ -81,6 +82,20 @@ export function MatchStats({ matchId }) {
                     <Bar key={i.number} dataKey={`runs${n}`} name={i.battingTeam.name} fill={i.battingTeam.color} radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} />
                   ))}
                 </BarChart>
+              </ResponsiveContainer>
+            </figure>
+            <figure>
+              <figcaption className="mb-3 font-semibold">Run rate after each over</figcaption>
+              <ResponsiveContainer width="100%" height={210}>
+                <LineChart data={rows} margin={{ left: -16, right: 8, top: 6 }}>
+                  {grid}
+                  <XAxis dataKey="over" {...axis} /><YAxis {...axis} />
+                  <Tooltip content={<ChartTooltip unit="an over" />} cursor={{ stroke: '#3F4943' }} />
+                  {innings.map((i, n) => (
+                    <Line key={i.number} dataKey={`rate${n}`} name={i.battingTeam.name} stroke={i.battingTeam.color} strokeWidth={2}
+                      dot={rows.length === 1} activeDot={{ r: 5, stroke: '#FFFFFF', strokeWidth: 2 }} isAnimationActive={false} />
+                  ))}
+                </LineChart>
               </ResponsiveContainer>
             </figure>
             <details className="text-sm">

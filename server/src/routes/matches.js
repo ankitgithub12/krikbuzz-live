@@ -54,7 +54,7 @@ const askBody = z.object({
 });
 const simulateBody = z
   .object({
-    action: z.enum(['start', 'resume', 'pause', 'bowl']).default('start'),
+    action: z.enum(['start', 'resume', 'pause', 'restart', 'bowl']).default('start'),
     outcome: z.enum(OUTCOMES).optional(),
   })
   .default({ action: 'start' });
@@ -177,10 +177,13 @@ export function matchesRouter(engines) {
     const engine = engines.get(req.params.id);
     if (!engine) throw notFound('Match');
     if (action === 'bowl') return res.json({ ball: await engine.bowl({ outcome }) });
-    await prisma.match.update({
-      where: { id: req.params.id },
-      data: { simulatorStatus: action === 'pause' ? 'PAUSED' : 'RUNNING' },
-    });
+    if (action === 'restart') await engine.restart();
+    else {
+      await prisma.match.update({
+        where: { id: req.params.id },
+        data: { simulatorStatus: action === 'pause' ? 'PAUSED' : 'RUNNING' },
+      });
+    }
     const { status, lastSeq } = await engine.announceStatus();
     return res.json({ simulator: { status, lastSeq } });
   });

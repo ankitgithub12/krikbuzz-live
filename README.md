@@ -104,6 +104,15 @@ Chat messages can carry a team, which is what the two "dugout" tabs filter on.
 Match alerts, password reset emails and Google or Apple sign-in stay off until their
 settings in `.env.example` are filled in.
 
+## Limits
+
+| What | Limit |
+| --- | --- |
+| Chat | 5 messages per 10 seconds per fan |
+| Predictions, question answers | 30 a minute per fan, each |
+| Reactions, "Ask the match" | 20 per 10 seconds, 10 a minute per fan |
+| Live connections | `WS_MAX_PER_IP` (200) open per address, per server |
+
 ## How it works
 
 ```

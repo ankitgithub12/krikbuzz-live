@@ -19,6 +19,8 @@ const schema = z.object({
   REDIS_PREFIX: z.string().default('krikbuzz'),
   CORS_ORIGIN: z.string().default('http://localhost:5173').transform((v) => v.split(',').map((o) => o.trim())),
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  /** Open live connections per address on each server. High, because a whole ground can share one. */
+  WS_MAX_PER_IP: z.coerce.number().int().min(1).default(200),
   JWT_SECRET: z.string().min(32, 'must be at least 32 characters'),
   JWT_EXPIRES_IN: z.string().default('7d'),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(14).default(11),

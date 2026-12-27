@@ -3,6 +3,7 @@ import { Server } from 'socket.io';
 import { WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { config } from '../config.js';
+import { clientIp } from '../lib/clientIp.js';
 import { logger } from '../lib/logger.js';
 import { prisma } from '../lib/prisma.js';
 import { createRedis, key } from '../lib/redis.js';
@@ -40,7 +41,8 @@ export async function createRealtime(httpServer) {
   io.adapter(createAdapter(...adapterClients, { key: key('socket.io') }));
 
   const rawServer = new WebSocketServer({ noServer: true, maxPayload: 1024 });
-  routeUpgrades(httpServer, rawServer);
+  const connections = connectionLimit(config.WS_MAX_PER_IP);
+  routeUpgrades(httpServer, rawServer, connections);
 
   /** matchId -> Promise<{hub, rawClients}> */
   const channels = new Map();
@@ -107,6 +109,10 @@ export async function createRealtime(httpServer) {
       Object.assign(socket.data, parsed.data);
       // Watching is public. A valid token only adds the fan's private room.
       if (auth.token) socket.data.userId = await authenticate(auth.token).then((a) => a.user.id, () => null);
+      // Counted last, with no await after it, so a refused handshake holds no place.
+      const release = connections.take(clientIp(socket.request, config.TRUST_PROXY));
+      if (!release) return next(new Error('TOO_MANY_CONNECTIONS'));
+      socket.conn.once('close', release);
       return next();
     } catch (error) {
       logger.error({ err: error }, 'socket handshake failed');
@@ -201,8 +207,26 @@ function sendRaw(ws, message) {
   else ws.send(message);
 }
 
+/** Counts open connections per address. */
+function connectionLimit(max) {
+  const open = new Map();
+  return {
+    /** Returns a function that gives the place back, or null when the address has none left. */
+    take(address) {
+      const count = open.get(address) ?? 0;
+      if (count >= max) return null;
+      open.set(address, count + 1);
+      return () => {
+        const left = open.get(address) - 1;
+        if (left > 0) open.set(address, left);
+        else open.delete(address);
+      };
+    },
+  };
+}
+
 /** Socket.IO has already attached itself to the server; take the plain connections before it sees them. */
-function routeUpgrades(httpServer, rawServer) {
+function routeUpgrades(httpServer, rawServer, connections) {
   const socketIoListeners = httpServer.listeners('upgrade');
   httpServer.removeAllListeners('upgrade');
   httpServer.on('upgrade', (req, socket, head) => {
@@ -220,6 +244,12 @@ function routeUpgrades(httpServer, rawServer) {
     }
     const parsed = readParams(url.searchParams.get('matchId'), url.searchParams.get('since'));
     if (!parsed.success) return refuse();
+    const release = connections.take(clientIp(req, config.TRUST_PROXY));
+    if (!release) {
+      return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    }
+    // The TCP socket, so the place is returned even if the handshake never completes.
+    socket.once('close', release);
     rawServer.handleUpgrade(req, socket, head, (ws) => rawServer.emit('connection', ws, parsed.data));
   });
 }

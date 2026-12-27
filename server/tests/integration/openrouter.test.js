@@ -46,6 +46,12 @@ describe('when Gemini cannot be used', () => {
     expect(res.body.answer).toBe('Answered by the backup provider.');
   });
 
+  it('asks once more when the reply comes back empty', async () => {
+    openrouter.reply = () => (openrouter.requests.length === 1 ? { json: {} } : { json: { decision: 'ALLOWED' } });
+    expect((await say('hello there')).status).toBe(201);
+    expect(openrouter.requests).toHaveLength(2);
+  });
+
   it('refuses the message when both providers fail', async () => {
     openrouter.reply = () => ({ status: 500 });
     expect((await say('hello')).status).toBe(503);

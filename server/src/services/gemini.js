@@ -113,7 +113,18 @@ async function askModel(model, { system, prompt, schema, output }, timeoutMs) {
 }
 
 /** OpenRouter speaks the OpenAI chat format. */
-async function askOpenRouter({ system, prompt, schema, output }) {
+async function askOpenRouter(request) {
+  // Free models now and then send back nothing usable, so ask once more. Both share one time limit.
+  const signal = AbortSignal.timeout(config.GEMINI_TIMEOUT_MS);
+  try {
+    return await postToOpenRouter(request, signal);
+  } catch (error) {
+    if (!(error instanceof AiUnavailableError) || signal.aborted) throw error;
+    return postToOpenRouter(request, signal);
+  }
+}
+
+async function postToOpenRouter({ system, prompt, schema, output }, signal) {
   const model = config.OPENROUTER_MODEL;
   const name = `openrouter:${model}`;
   if (isResting(name)) throw new AiUnavailableError(`${name} is cooling down`);
@@ -132,7 +143,7 @@ async function askOpenRouter({ system, prompt, schema, output }) {
         response_format: { type: 'json_schema', json_schema: { name: 'reply', schema } },
         max_tokens: 1000,
       }),
-      signal: AbortSignal.timeout(config.GEMINI_TIMEOUT_MS),
+      signal,
     });
     if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
     [choice] = (await response.json()).choices;

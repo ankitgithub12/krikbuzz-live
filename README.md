@@ -105,6 +105,13 @@ Chat messages can carry a team, which is what the two "dugout" tabs filter on.
 Match alerts, password reset emails and Google or Apple sign-in stay off until their
 settings in `.env.example` are filled in.
 
+## Offline and voice
+
+The built app installs as a PWA. A service worker keeps the app, the score and the
+scorecard readable without a connection, and stores nothing that depends on who is
+logged in. "Ask the match" has a microphone button in browsers with speech
+recognition (Chrome, Edge, Safari); the audio is handled by the browser's own service.
+
 ## How it works
 
 ```

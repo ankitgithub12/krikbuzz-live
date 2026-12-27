@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useLiveMatch } from '@/hooks/useLiveMatch';
 import { cn, DEMO_MATCH_ID } from '@/lib/utils';
 import { useAuth } from '@/stores/auth';
+import { OfflineNotice } from '@/components/OfflineNotice';
 
 const NAV = [
   { to: '/', label: 'Home', icon: 'home', active: (p) => p === '/' },
@@ -64,6 +65,7 @@ export function Layout() {
             : <Button asChild><Link to="/login" state={{ from: pathname }}>Log in</Link></Button>}
         </div>
       </header>
+      <OfflineNotice />
 
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-gutter-md pt-gutter-lg pb-28 outline-none sm:px-gutter-lg md:pb-gutter-lg"><Outlet /></main>
 

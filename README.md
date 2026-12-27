@@ -4,6 +4,40 @@ A real-time cricket match centre: ball-by-ball scores, over predictions, a live 
 
 A demo match with the ID `demo` runs forever, with a new ball every 2.5 seconds. Its teams and players are fictional.
 
+## Screenshots
+
+**Home: live score, next-over question and leaderboard**
+
+![Home: live score, next-over question and leaderboard](docs/screenshots/home.png)
+
+**Match centre with ball-by-ball commentary**
+
+![Match centre with ball-by-ball commentary](docs/screenshots/match.png)
+
+**Total, runs per over and run rate**
+
+![Total, runs per over and run rate](docs/screenshots/charts.png)
+
+**Over predictions**
+
+![Over predictions](docs/screenshots/predictions.png)
+
+**Leaderboard**
+
+![Leaderboard](docs/screenshots/leaderboard.png)
+
+**Fan chat with dugouts and reactions**
+
+![Fan chat with dugouts and reactions](docs/screenshots/chat.png)
+
+**Ask the Match, including a question it refuses**
+
+![Ask the Match, including a question it refuses](docs/screenshots/ask.png)
+
+**On a phone**
+
+<img src="docs/screenshots/mobile.png" alt="Home page on a phone" width="300">
+
 ## Run it locally
 
 You need Node.js 22 or newer and Docker.

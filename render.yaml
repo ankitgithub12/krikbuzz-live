@@ -3,7 +3,7 @@ services:
   - type: web
     name: krikbuzz-live
     runtime: docker
-    plan: 0.5c-512mb # free instances sleep when idle, which would stop the match
+    plan: free # sleeps when idle (stops the match until woken); upgrade to 0.5c-512mb for always-on
     branch: main
     autoDeployTrigger: checksPass # deploy only after GitHub Actions passes
     healthCheckPath: /api/health
@@ -43,9 +43,9 @@ services:
         sync: false
   - type: keyvalue
     name: krikbuzz-redis
-    plan: 256mb
+    plan: free # 25mb, non-persistent; upgrade to 256mb for production
     maxmemoryPolicy: noeviction # required by BullMQ
     ipAllowList: []
 databases:
   - name: krikbuzz-db
-    plan: 0.1c-256mb
+    plan: free # expires after 30 days; upgrade to 0.1c-256mb for production

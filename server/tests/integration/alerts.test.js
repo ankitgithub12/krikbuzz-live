@@ -16,7 +16,7 @@ const stored = (name, data) => prisma.pushSubscription.create({ data: { endpoint
 const latest = async (name) => (await t.api.post('/api/push/latest').send({ endpoint: endpoint(name) })).body.notification;
 
 it('only accepts subscriptions from real browser push services', async () => {
-  const subscribe = (url) => t.api.post('/api/push/subscribe').set(asha.auth).send({ endpoint: url });
+  const subscribe = (url) => t.api.post('/api/push/subscribe').set(asha.auth).send({ endpoint: url, reminders: false, wickets: false });
   expect((await subscribe('http://127.0.0.1:6379/')).status).toBe(400);
   expect((await subscribe('https://fcm.googleapis.com.evil.test/x')).status).toBe(400);
   expect((await subscribe(`https://fcm.googleapis.com/fcm/send/${t.matchId}`)).status).toBe(201);

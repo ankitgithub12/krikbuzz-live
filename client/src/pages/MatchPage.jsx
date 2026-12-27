@@ -5,6 +5,7 @@ import { AdminControls } from '@/components/AdminControls';
 import { AskPanel } from '@/components/AskPanel';
 import { Accent, Card, CardTitle } from '@/components/Card';
 import { CommentaryFeed, useBallFilter } from '@/components/CommentaryFeed';
+import { InningsSummaries } from '@/components/InningsSummaries';
 import { LiveBadge } from '@/components/LiveBadge';
 import { LiveScoring } from '@/components/LiveScoring';
 import { MatchSidebar } from '@/components/MatchSidebar';
@@ -44,6 +45,7 @@ function Commentary({ matchId }) {
   return (
     <>
       <LiveScoring />
+      <InningsSummaries matchId={matchId} />
       <Card aria-label="Ball-by-ball commentary">
         <header className="flex flex-wrap items-center justify-between gap-gutter-md">
           <div className="flex flex-wrap items-center gap-gutter-md">

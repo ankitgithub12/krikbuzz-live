@@ -14,6 +14,7 @@ import { getMatchOrThrow, getScorecard, getSnapshot, listMatches } from '../serv
 import { getQuestions, PICK_KINDS, submitPick } from '../services/picks.js';
 import { getPlayer, getSquads } from '../services/players.js';
 import { countOnline } from '../services/presence.js';
+import { listSummaries } from '../services/summaries.js';
 import { crowdSplit, getLeaderboard, getStanding, listPredictions, submitPrediction } from '../services/predictions.js';
 
 const MAX_BALLS = 1000;
@@ -58,6 +59,12 @@ const simulateBody = z
   })
   .default({ action: 'start' });
 
+/** Far more than a fan can tap, low enough that a script cannot flood the database. */
+const limitAnswers = (kind) => async (req, res, next) => {
+  await enforceRateLimit(`${kind}:${req.user.id}`, { limit: 30, windowMs: 60_000 }, 'You are answering too fast.');
+  next();
+};
+
 /** @param {Map<string, object>} engines running engines by match id */
 export function matchesRouter(engines) {
   const router = Router();
@@ -100,7 +107,7 @@ export function matchesRouter(engines) {
     res.json({ balls: await listCommentary(req.params.id, query) });
   });
 
-  router.post('/:id/predictions', requireAuth, async (req, res) => {
+  router.post('/:id/predictions', requireAuth, limitAnswers('predict'), async (req, res) => {
     const body = predictionBody.parse(req.body);
     const prediction = await submitPrediction({ userId: req.user.id, matchId: req.params.id, ...body });
     res.status(201).json({ prediction });
@@ -126,7 +133,7 @@ export function matchesRouter(engines) {
     res.json({ questions: await getQuestions(req.params.id, req.user?.id) });
   });
 
-  router.post('/:id/picks', requireAuth, async (req, res) => {
+  router.post('/:id/picks', requireAuth, limitAnswers('pick'), async (req, res) => {
     await submitPick({ userId: req.user.id, matchId: req.params.id, ...pickBody.parse(req.body) });
     res.status(201).json({ questions: await getQuestions(req.params.id, req.user.id) });
   });
@@ -147,6 +154,11 @@ export function matchesRouter(engines) {
     const messageId = z.uuid().safeParse(req.params.messageId);
     if (!messageId.success) throw notFound('Message');
     res.json(await toggleReaction({ userId: req.user.id, matchId: req.params.id, messageId: messageId.data, kind }));
+  });
+
+  router.get('/:id/summaries', async (req, res) => {
+    await getMatchOrThrow(req.params.id);
+    res.json({ summaries: await listSummaries(req.params.id) });
   });
 
   router.get('/:id/online', async (req, res) => {

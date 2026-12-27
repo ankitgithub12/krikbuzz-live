@@ -61,6 +61,13 @@ export function useReact(matchId) {
   });
 }
 
+export const useSummaries = (matchId, inningsState) =>
+  useQuery({
+    queryKey: ['summaries', matchId, inningsState],
+    queryFn: () => api.get(matchUrl(matchId, 'summaries')).then((d) => d.summaries),
+    placeholderData: (previous) => previous,
+  });
+
 export const useOnline = (matchId) =>
   useQuery({ queryKey: ['online', matchId], queryFn: () => api.get(matchUrl(matchId, 'online')).then((d) => d.online), refetchInterval: 10_000 });
 

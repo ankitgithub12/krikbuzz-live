@@ -39,8 +39,10 @@ export async function askTheMatch(matchId, question) {
       schema,
       output,
     });
-    if (reply.answerable && reply.answer.trim() && isNumericallyGrounded(reply.answer, facts)) return reply.answer.trim();
-    if (reply.answerable) logger.warn({ answer: reply.answer }, 'discarded an ungrounded answer');
+    // A refusal stands: matching words must not turn it back into an answer.
+    if (!reply.answerable) return CANNOT_ANSWER;
+    if (reply.answer.trim() && isNumericallyGrounded(reply.answer, facts)) return reply.answer.trim();
+    logger.warn({ answer: reply.answer }, 'discarded an ungrounded answer');
   } catch {
     // Already logged. The answer below needs no model.
   }

@@ -48,6 +48,21 @@ describe('Ask the Match', () => {
     expect((await ask('Who has bowled best?')).body).toEqual({ answer: 'Answered by the backup.' });
   });
 
+  it('keeps a refusal from the model, even when the words match a common question', async () => {
+    gemini.reply = () => ({ json: { answerable: false, answer: '' } });
+    // Their own fan, so the shared one is not pushed over the question limit.
+    expect((await ask('Who won the toss yesterday?', await t.user())).body).toEqual({ answer: CANNOT_ANSWER });
+  });
+
+  it('does not mistake another tournament for this match when no model is reachable', async () => {
+    gemini.reply = () => ({ status: 500 });
+    const curious = await t.user();
+    for (const question of ['Who won the 2011 World Cup?', 'What was the result last season?', 'Who won yesterday?']) {
+      expect((await ask(question, curious)).body.answer, question).toBe(CANNOT_ANSWER);
+    }
+    expect((await ask('Who is winning?', curious)).body.answer).toMatch(/still on/);
+  });
+
   it('answers without Gemini, and admits what it does not know', async () => {
     gemini.reply = () => ({ status: 500 });
     expect((await ask('How many wickets have fallen?')).body.answer).toMatch(/1 wicket/);

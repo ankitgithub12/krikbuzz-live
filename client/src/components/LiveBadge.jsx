@@ -3,18 +3,15 @@ import { useMatch } from '@/stores/match';
 
 export function LiveBadge({ status }) {
   const connection = useMatch((s) => s.connection);
-  const state =
-    connection === 'reconnecting'
-      ? { text: 'Reconnecting', dot: 'bg-extra', box: 'text-extra border-extra/40' }
-      : connection === 'connecting'
-        ? { text: 'Connecting', dot: 'bg-muted', box: 'text-muted border-line' }
-        : status === 'PAUSED'
-          ? { text: 'Paused', dot: 'bg-extra', box: 'text-extra border-extra/40' }
-          : { text: 'Live', dot: 'bg-pitch animate-live', box: 'text-pitch border-pitch/40' };
+  const [text, tone] =
+    connection === 'reconnecting' ? ['Reconnecting', 'text-light-tertiary']
+    : connection === 'connecting' ? ['Connecting', 'text-light-on-surface-variant']
+    : status === 'PAUSED' ? ['Paused', 'text-light-tertiary']
+    : ['Live', 'text-light-primary'];
   return (
-    <span role="status" className={cn('inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-bold', state.box)}>
-      <span aria-hidden="true" className={cn('size-2 rounded-full', state.dot)} />
-      {state.text}
+    <span role="status" className={cn('inline-flex items-center gap-gutter-xs rounded-full bg-light-surface-variant px-gutter-md py-gutter-xs text-label-sm', tone)}>
+      <span aria-hidden="true" className={cn('size-2 rounded-full bg-current', text === 'Live' && 'live-dot')} />
+      {text}
     </span>
   );
 }

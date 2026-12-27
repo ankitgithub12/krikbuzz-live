@@ -32,17 +32,44 @@ function recordFailure(model, error) {
   breakers.set(model, breaker);
 }
 
+/** Answers a fan is waiting for: the main model, then the lighter one twice. */
+export const withBackup = () => [config.GEMINI_MODEL, config.GEMINI_COMMENTARY_MODEL, config.GEMINI_COMMENTARY_MODEL];
+
+const isResting = (model) => (breakers.get(model)?.openUntil ?? 0) > Date.now();
+
 /**
  * Ask Gemini for JSON and validate it.
  *
  * @param {object} request
+ * @param {string|string[]} request.model one model, or several to try in order
+ *   within a single GEMINI_TIMEOUT_MS
  * @param {import('zod').ZodType} request.output validates the parsed response
  * @param {object} request.schema JSON schema sent to the model
  */
-export async function generateJson({ model, system, prompt, schema, output }) {
+export async function generateJson({ model, ...request }) {
   if (!client) throw new AiUnavailableError('GEMINI_API_KEY is not set');
-  if ((breakers.get(model)?.openUntil ?? 0) > Date.now()) throw new AiUnavailableError(`${model} is cooling down`);
+  const models = [model].flat();
+  const deadline = Date.now() + config.GEMINI_TIMEOUT_MS;
+  let failure = new AiUnavailableError(`${models.at(-1)} is cooling down`);
 
+  for (const [index, name] of models.entries()) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const lastResort = models.length > 1 && index === models.length - 1;
+    if (isResting(name) && !lastResort) continue;
+    // Leave time for the next model if this one hangs.
+    const timeoutMs = index === models.length - 1 ? remaining : Math.min(remaining, config.GEMINI_TIMEOUT_MS / 2);
+    try {
+      return await askModel(name, request, Math.ceil(timeoutMs));
+    } catch (error) {
+      if (!(error instanceof AiUnavailableError)) throw error;
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
+async function askModel(model, { system, prompt, schema, output }, timeoutMs) {
   let response;
   try {
     response = await client.models.generateContent({
@@ -53,7 +80,7 @@ export async function generateJson({ model, system, prompt, schema, output }) {
         responseMimeType: 'application/json',
         responseJsonSchema: schema,
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        abortSignal: AbortSignal.timeout(config.GEMINI_TIMEOUT_MS),
+        abortSignal: AbortSignal.timeout(timeoutMs),
       },
     });
   } catch (error) {

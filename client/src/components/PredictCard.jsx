@@ -1,53 +1,64 @@
-import { Check } from 'lucide-react';
-import { LoginPrompt } from '@/components/LoginPrompt';
+import { Link, useLocation } from 'react-router';
+import { Accent, Card } from '@/components/Card';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { usePredict, usePredictions } from '@/hooks/queries';
+import { useCrowd, usePredict, usePredictions } from '@/hooks/queries';
 import { useAuth } from '@/stores/auth';
 import { useMatch } from '@/stores/match';
 
 const BUCKETS = ['0-5', '6-10', '11+'];
 
 export function PredictCard({ matchId }) {
+  const { pathname } = useLocation();
   const user = useAuth((s) => s.user);
   const next = useMatch((s) => s.snapshot?.nextOver);
   const currentInnings = useMatch((s) => s.snapshot?.innings?.number);
   const { data } = usePredictions(matchId);
+  const crowd = useCrowd(matchId, next).data;
   const predict = usePredict(matchId);
 
-  if (!next) return <div className="panel p-5"><Skeleton className="h-28" /></div>;
+  if (!next) return <Card><Skeleton className="h-28" /></Card>;
 
   const chosen = data?.predictions.find((p) => p.innings === next.innings && p.over === next.over)?.bucket;
   const sentForThis = predict.variables?.over === next.over && predict.variables?.innings === next.innings;
   const newInnings = currentInnings !== undefined && next.innings !== currentInnings;
+  const share = (bucket) => (crowd?.total ? `${Math.round((crowd.buckets[bucket] * 100) / crowd.total)}%` : '-');
 
   return (
-    <section aria-labelledby="predict-title" className="panel p-4 sm:p-5">
-      <h2 id="predict-title" className="font-semibold">
-        How many runs in over {next.over}{newInnings && ' of the next innings'}?
-      </h2>
-      <p className="mt-1 text-sm text-muted">Closes when the first ball is bowled. The right range earns 10 points, a neighbouring one 3.</p>
-      <div role="group" aria-labelledby="predict-title" className="my-4 grid grid-cols-3 gap-2">
+    <Card aria-labelledby="predict-title" className="relative animate-enter overflow-hidden bg-gradient-to-b from-light-surface-container-lowest to-light-surface-container-low/50">
+      <Accent className="from-light-primary via-light-primary to-light-secondary" />
+      <header className="flex flex-col gap-gutter-xs">
+        <div className="flex items-center justify-between gap-gutter-sm">
+          <h2 id="predict-title" className="font-headline text-title-lg text-balance">How many runs in over {next.over}{newInnings && ' of the next innings'}?</h2>
+          <span className="inline-flex shrink-0 items-center gap-gutter-xs rounded-full bg-light-surface-variant px-gutter-sm py-gutter-xs text-label-sm text-light-primary">
+            <span aria-hidden="true" className="live-dot size-1.5 rounded-full bg-light-primary text-light-primary" />Open
+          </span>
+        </div>
+        <p className="text-body-sm text-pretty text-light-on-surface-variant">Closes when the first ball is bowled. The right range earns 10 points, a neighbouring one 3.</p>
+      </header>
+
+      <div role="group" aria-labelledby="predict-title" className="grid grid-cols-3 gap-gutter-sm">
         {BUCKETS.map((bucket) => (
           <button key={bucket} type="button" aria-pressed={chosen === bucket}
             disabled={!user || Boolean(chosen) || predict.isPending}
             onClick={() => predict.mutate({ ...next, bucket })}
-            className="score relative min-h-16 rounded-xl border border-line bg-night/50 text-xl transition-colors enabled:hover:border-pitch disabled:text-muted aria-pressed:border-pitch aria-pressed:bg-pitch aria-pressed:text-night">
-            {bucket}
-            {chosen === bucket && <Check aria-hidden="true" className="absolute top-2 right-2 size-4" />}
+            className="flex flex-col items-center gap-gutter-xs rounded-md border border-light-outline-variant bg-light-surface-container-low px-gutter-sm py-gutter-md transition-all duration-state-change enabled:hover:-translate-y-0.5 enabled:hover:border-light-primary enabled:hover:bg-light-surface-variant enabled:hover:shadow-sm aria-pressed:border-light-primary aria-pressed:bg-light-surface-variant">
+            <span className="font-headline text-headline-md tabular-nums">{bucket}</span>
+            <span aria-label={`${share(bucket)} of fans`} className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">{share(bucket)}</span>
           </button>
         ))}
       </div>
-      {!user ? (
-        <LoginPrompt>Log in to predict and join the leaderboard.</LoginPrompt>
-      ) : (
-        <p role="status" className="min-h-5 text-sm text-muted">
-          {chosen
+
+      <p role="status" className="min-h-5 text-body-sm text-light-on-surface-variant">
+        {!user
+          ? 'Log in to predict and join the leaderboard.'
+          : chosen
             ? `You predicted ${chosen}. The result comes at the end of the over.`
             : sentForThis && predict.isError
-              ? <span className="text-wicket">{predict.error.message}</span>
+              ? <span className="text-light-error">{predict.error.message}</span>
               : 'Pick a range.'}
-        </p>
-      )}
-    </section>
+      </p>
+      {!user && <Button asChild className="w-full shadow-sm"><Link to="/login" state={{ from: pathname }}>Log in</Link></Button>}
+    </Card>
   );
 }

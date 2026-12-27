@@ -9,6 +9,7 @@ import { createRedis, key } from '../lib/redis.js';
 import { authenticate } from '../services/auth.js';
 import { fetchBallEvents, latestSeq } from '../services/balls.js';
 import { getSnapshot } from '../services/matches.js';
+import { REPORT_EVERY_MS, reportOnline } from '../services/presence.js';
 import { subscribe } from './bus.js';
 import { MatchHub } from './matchHub.js';
 
@@ -49,6 +50,15 @@ export async function createRealtime(httpServer) {
     const message = JSON.stringify(event);
     for (const client of rawClients) sendRaw(client, message);
   }
+
+  /** How many connections this server has on a match right now. */
+  async function report(matchId) {
+    const channel = await channels.get(matchId)?.catch(() => null);
+    if (!channel) return;
+    const count = (io.sockets.adapter.rooms.get(matchRoom(matchId))?.size ?? 0) + channel.rawClients.size;
+    await reportOnline(matchId, count).catch((error) => logger.warn({ err: error.message }, 'presence not saved'));
+  }
+  const presence = setInterval(() => channels.forEach((_, matchId) => report(matchId)), REPORT_EVERY_MS);
 
   function openChannel(matchId) {
     if (!channels.has(matchId)) {
@@ -106,6 +116,7 @@ export async function createRealtime(httpServer) {
 
   io.on('connection', async (socket) => {
     const { matchId, since, userId } = socket.data;
+    socket.on('disconnect', () => report(matchId));
     try {
       const { hub } = await openChannel(matchId);
       if (userId) await socket.join(userRoom(userId));
@@ -113,7 +124,10 @@ export async function createRealtime(httpServer) {
         since,
         send: (event) => socket.emit(event.type, event),
         // The adapter updates local room membership synchronously.
-        goLive: () => socket.join(matchRoom(matchId)),
+        goLive: () => {
+          socket.join(matchRoom(matchId));
+          report(matchId);
+        },
         isClosed: () => !socket.connected,
       });
       if (!done) return;
@@ -133,11 +147,17 @@ export async function createRealtime(httpServer) {
     try {
       const channel = await openChannel(matchId);
       if (!channel) return ws.close(4404, 'Match not found');
-      ws.on('close', () => channel.rawClients.delete(ws));
+      ws.on('close', () => {
+        channel.rawClients.delete(ws);
+        report(matchId);
+      });
       const done = await channel.hub.attach({
         since,
         send: (event) => sendRaw(ws, JSON.stringify(event)),
-        goLive: () => channel.rawClients.add(ws),
+        goLive: () => {
+          channel.rawClients.add(ws);
+          report(matchId);
+        },
         isClosed: () => ws.readyState !== ws.OPEN,
       });
       if (done) sendRaw(ws, JSON.stringify({ type: 'ready', matchId, ...done }));
@@ -165,6 +185,7 @@ export async function createRealtime(httpServer) {
     notifyUser: (userId, event) => io.to(userRoom(userId)).emit(event.type, event),
     async close() {
       clearInterval(heartbeat);
+      clearInterval(presence);
       for (const ws of rawServer.clients) ws.close(1001, 'Server restarting');
       rawServer.close();
       await io.close(); // also closes the HTTP server

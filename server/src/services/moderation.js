@@ -3,7 +3,7 @@ import { config } from '../config.js';
 import { containsAbuse } from '../domain/wordFilter.js';
 import { ApiError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
-import { AiBlockedError, generateJson } from './gemini.js';
+import { AiBlockedError, generateJson, withBackup } from './gemini.js';
 
 const SYSTEM = `You moderate a public cricket fan chat used by all ages, in English, Hindi, Hinglish and other languages.
 Return BLOCKED for abuse aimed at a person or group, hate, slurs, threats, sexual content, encouragement of self-harm, or profanity, including misspelled or disguised forms.
@@ -22,7 +22,7 @@ export async function moderate(text) {
   if (containsAbuse(text)) return { decision: 'BLOCKED', source: 'filter' };
   try {
     const { decision } = await generateJson({
-      model: config.GEMINI_MODEL,
+      model: withBackup(),
       system: SYSTEM,
       prompt: JSON.stringify({ message: text }),
       schema,

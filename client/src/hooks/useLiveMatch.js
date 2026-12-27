@@ -58,7 +58,7 @@ export function useLiveMatch(matchId) {
       }
       store.setConnection('live');
       // Chat, tables and commentary are not replayed, so fetch what we may have missed.
-      for (const name of ['chat', 'leaderboard', 'scorecard', 'predictions']) queryClient.invalidateQueries(keys(name));
+      for (const name of ['chat', 'leaderboard', 'scorecard', 'predictions', 'questions']) queryClient.invalidateQueries(keys(name));
     });
     socket.on('disconnect', () => !closed && store.setConnection('reconnecting'));
     socket.on('connect_error', () => {
@@ -76,13 +76,20 @@ export function useLiveMatch(matchId) {
     });
     socket.on('commentary', store.applyCommentary);
     socket.on('chat', ({ message }) =>
-      queryClient.setQueryData(['chat', matchId], (old) =>
+      queryClient.setQueriesData({ queryKey: ['chat', matchId] }, (old) =>
         !old || old.some((m) => m.id === message.id) ? old : [...old, message].slice(-200),
+      ),
+    );
+    socket.on('reaction', ({ messageId, reactions }) =>
+      // Counts only: which ones are mine does not change when someone else reacts.
+      queryClient.setQueriesData({ queryKey: ['chat', matchId] }, (old) =>
+        old?.map((m) => (m.id === messageId ? { ...m, reactions } : m)),
       ),
     );
     socket.on('leaderboard', () => queryClient.invalidateQueries(keys('leaderboard')));
     socket.on('prediction', ({ over, points, actualRuns }) => {
       queryClient.invalidateQueries(keys('predictions'));
+      queryClient.invalidateQueries(keys('questions'));
       const outcome = `Over ${over} went for ${plural(actualRuns, 'run')}.`;
       if (points > 0) toast.success(`You scored ${plural(points, 'point')}. ${outcome}`);
       else toast(`No points this time. ${outcome}`);

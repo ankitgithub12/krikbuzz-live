@@ -9,12 +9,25 @@ import { redis } from './lib/redis.js';
 import { apiNotFound, errorHandler } from './middleware/errors.js';
 import { authRouter } from './routes/auth.js';
 import { matchesRouter } from './routes/matches.js';
+import { pushRouter } from './routes/push.js';
 
 export function createApp({ engines = new Map() } = {}) {
   const app = express();
   app.set('trust proxy', config.TRUST_PROXY);
   app.disable('x-powered-by');
-  app.use(helmet());
+  // Sign-in buttons load Google's and Apple's scripts, only when they are configured.
+  const google = config.GOOGLE_CLIENT_ID ? ['https://accounts.google.com'] : [];
+  const apple = config.APPLE_CLIENT_ID ? ['https://appleid.cdn-apple.com', 'https://appleid.apple.com'] : [];
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        'script-src': ["'self'", ...google, ...apple],
+        'frame-src': ["'self'", ...google, ...apple],
+        'connect-src': ["'self'", ...google, ...apple],
+      },
+    },
+    crossOriginOpenerPolicy: { policy: google.length || apple.length ? 'same-origin-allow-popups' : 'same-origin' },
+  }));
 
   const api = express.Router();
   api.use(cors({ origin: config.CORS_ORIGIN, exposedHeaders: ['Retry-After', 'X-Has-More'] }));
@@ -28,6 +41,7 @@ export function createApp({ engines = new Map() } = {}) {
   });
   api.use('/auth', authRouter);
   api.use('/matches', matchesRouter(engines));
+  api.use('/push', pushRouter);
   api.use(apiNotFound);
   app.use('/api', api);
 

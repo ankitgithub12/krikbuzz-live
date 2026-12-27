@@ -3,11 +3,11 @@ import { cva } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-gutter-lg text-label-lg font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-pitch text-night hover:bg-pitch/85',
+        default: 'bg-light-primary text-light-on-primary hover:bg-light-primary-container',
         outline: 'border border-line bg-transparent text-ink hover:bg-raised',
         ghost: 'text-muted hover:bg-raised hover:text-ink',
       },

@@ -42,6 +42,12 @@ describe('Ask the Match', () => {
     expect(body.answer).not.toMatch(/183|Kohli/);
   });
 
+  it('asks the backup model when the main one fails', async () => {
+    gemini.reply = ({ model }) =>
+      model === 'test-main' ? { status: 503 } : { json: { answerable: true, answer: 'Answered by the backup.' } };
+    expect((await ask('Who has bowled best?')).body).toEqual({ answer: 'Answered by the backup.' });
+  });
+
   it('answers without Gemini, and admits what it does not know', async () => {
     gemini.reply = () => ({ status: 500 });
     expect((await ask('How many wickets have fallen?')).body.answer).toMatch(/1 wicket/);
@@ -62,15 +68,17 @@ describe('commentary', () => {
     (await t.api.get(t.path('/commentary'))).body.balls.find((b) => b.seq === seq)?.commentary;
 
   it('is written in the background and never holds up the ball', async () => {
+    // The reply is held back until released, so the ball cannot be waiting for it.
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
     gemini.reply = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await held;
       return { json: { line: 'Smashed away for a boundary!' } };
     };
     const worker = startCommentaryWorker();
-    const startedAt = Date.now();
     const { seq } = await t.bowl('FOUR');
-    expect(Date.now() - startedAt).toBeLessThan(500);
     expect(await lineFor(seq)).toBeNull();
+    release();
     const line = await waitFor(() => lineFor(seq));
     expect(line).toEqual({ text: 'Smashed away for a boundary!', source: 'AI' });
     await worker.close();

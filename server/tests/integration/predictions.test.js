@@ -60,7 +60,7 @@ describe('predictions', () => {
     expect(a.predictions[0]).toMatchObject({ status: 'SCORED', points: 3, actualRuns: 5, actualBucket: '0-5' });
     expect(b.predictions[0]).toMatchObject({ status: 'SCORED', points: 10 });
     expect(c.predictions[0]).toMatchObject({ status: 'SCORED', points: 0 });
-    expect(b.summary).toEqual({ points: 10, scored: 1, exact: 1 });
+    expect(b.summary).toEqual({ points: 10, scored: 1, exact: 1, streak: 1, bestStreak: 1 });
   });
 
   it('never scores twice', async () => {

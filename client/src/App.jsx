@@ -11,6 +11,7 @@ import { MatchesPage } from '@/pages/MatchesPage';
 import { MatchPage } from '@/pages/MatchPage';
 import { PredictionsPage } from '@/pages/PredictionsPage';
 import { ProfilePage } from '@/pages/ProfilePage';
+import { ForgotPage, ResetPage } from '@/pages/ResetPage';
 
 export const App = () => (
   <Routes>
@@ -21,9 +22,11 @@ export const App = () => (
       <Route path="leaderboard" element={<LeaderboardPage />} />
       <Route path="login" element={<AuthPage key="login" mode="login" />} />
       <Route path="signup" element={<AuthPage key="signup" mode="signup" />} />
+      <Route path="forgot-password" element={<ForgotPage />} />
+      <Route path="reset-password" element={<ResetPage />} />
+      <Route path="predictions" element={<PredictionsPage />} />
+      <Route path="chat" element={<ChatPage />} />
       <Route element={<RequireAuth />}>
-        <Route path="predictions" element={<PredictionsPage />} />
-        <Route path="chat" element={<ChatPage />} />
         <Route path="profile" element={<ProfilePage />} />
       </Route>
       <Route path="*" element={<EmptyState title="Page not found" action={<Button asChild><Link to="/">Go to the live match</Link></Button>} />} />

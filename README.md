@@ -31,7 +31,7 @@ Every setting is described in [.env.example](.env.example). The server refuses t
 
 Set `MODERATION_REQUIRED=false` to fall back to the built-in word filter when Gemini is unavailable. Don't use that in public.
 
-A ball every 2.5 seconds is about 24 commentary requests a minute, which can exceed a free Gemini quota. Balls over the limit get rule-based lines. Commentary uses its own model so it does not use up the chat moderation quota.
+A ball every 2.5 seconds is about 24 commentary requests a minute, which can exceed a free Gemini quota. Balls over the limit get rule-based lines. Commentary uses its own model so it does not use up the chat moderation quota. If the main model fails or is slow, moderation and Ask try the commentary model, twice, within the same `GEMINI_TIMEOUT_MS`.
 
 ## Test it
 
@@ -57,12 +57,21 @@ Errors look like `{"error": {"code": "...", "message": "..."}}`. "Fan" means a `
 | `GET /api/ready` | Public | Checks PostgreSQL and Redis |
 | `POST /api/auth/signup`, `/login` | Public | `{token, user}` |
 | `GET /api/auth/me`, `POST /api/auth/logout` | Fan | Logout revokes the token |
+| `GET /api/auth/providers` | Public | Which sign-in buttons and password reset are set up |
+| `POST /api/auth/forgot`, `/reset` | Public | Single-use link, 30 minutes. A reset ends older sessions |
+| `POST /api/auth/oauth` | Public | `{provider: "google" \| "apple", idToken}` |
+| `GET /api/matches/:id/questions`, `POST /:id/picks` | Public / Fan | Powerplay, boundary, winner and batter questions |
+| `POST /api/matches/:id/chat/:messageId/reactions` | Fan | `{kind: "fire" \| "like" \| "cricket"}`, toggles |
+| `GET /api/matches/:id/online` | Public | Connections watching, across instances |
+| `GET /api/push/key`, `POST /subscribe`, `/unsubscribe`, `/latest` | Mixed | Web Push alerts |
 | `GET /api/matches`, `/:id`, `/:id/scorecard` | Public | |
+| `GET /api/matches/:id/squads`, `/:id/players/:playerId` | Public | Player figures come from recorded balls |
+| `GET /api/matches/:id/crowd?innings=&over=` | Public | How many fans picked each range |
 | `GET /api/matches/:id/balls?since=105` | Public | `{balls}`, oldest first, up to 1000. If `X-Has-More` is `true`, ask again from the last `seq`. Without `since`: the latest balls |
 | `GET /api/matches/:id/commentary` | Public | Newest first, page with `before` |
 | `POST /api/matches/:id/predictions` | Fan | 409 if locked or already predicted |
 | `GET /api/matches/:id/predictions` | Fan | Your history and totals |
-| `GET /api/matches/:id/leaderboard` | Public | Adds your own rank when logged in |
+| `GET /api/matches/:id/leaderboard?game=` | Public | All games, or one game. Adds your own rank when logged in |
 | `GET /api/matches/:id/chat` | Public | |
 | `POST /api/matches/:id/chat` | Fan | 422 blocked, 429 rate limited, 503 cannot be moderated |
 | `POST /api/matches/:id/ask` | Fan | `{answer}` |
@@ -80,6 +89,20 @@ Errors look like `{"error": {"code": "...", "message": "..."}}`. "Fan" means a `
 - **Plain WebSocket**, one JSON event per message.
 
 Clients get missed balls, then `ready`, then live events: `ball`, `score`, `commentary`, `chat`, `leaderboard`. Socket.IO clients that send a token also get their own `prediction` results. Sockets are receive-only, so nothing can bypass moderation or validation.
+
+## Points and extras
+
+| Pick | Points |
+| --- | --- |
+| Runs in the next over: right range, one away, two away | 10, 3, 0 |
+| Every 3rd scoring over pick in a row | +5 |
+| Runs after the 6-over powerplay | 15 |
+| First boundary of an over (four, six or none) | 10 |
+| Match winner and "next boundary" polls | No points |
+
+Chat messages can carry a team, which is what the two "dugout" tabs filter on.
+Match alerts, password reset emails and Google or Apple sign-in stay off until their
+settings in `.env.example` are filled in.
 
 ## How it works
 

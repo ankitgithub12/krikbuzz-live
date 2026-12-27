@@ -27,5 +27,15 @@ export function containsAbuse(text) {
   if (words.some((word) => BLOCKED.has(squeeze(word)))) return true;
   // "f u c k" and "f.u.c.k": join runs of single letters
   const spaced = letters.match(/\b[a-z](?:[^a-z]+[a-z]\b){2,}/g) ?? [];
-  return spaced.some((run) => BLOCKED.has(squeeze(run.replace(/[^a-z]/g, ''))));
+  return spaced.some((run) => hidesBlocked(run.replace(/[^a-z]/g, '')));
+}
+
+/** A run can pick up its neighbours ("a f u c k"), so look for a blocked word anywhere inside it. */
+function hidesBlocked(letters) {
+  for (let from = 0; from < letters.length; from += 1) {
+    for (let to = from + 3; to <= letters.length; to += 1) {
+      if (BLOCKED.has(squeeze(letters.slice(from, to)))) return true;
+    }
+  }
+  return false;
 }

@@ -22,6 +22,10 @@ const COOL_DOWN_MS = 30_000;
 
 export const resetBreakers = () => breakers.clear();
 
+let lastAnswered = null;
+/** Which provider gave the latest usable reply, or null if none has yet. */
+export const answeredBy = () => lastAnswered;
+
 function recordFailure(model, error) {
   const breaker = breakers.get(model) ?? { failures: 0, openUntil: 0 };
   breaker.failures += 1;
@@ -105,6 +109,7 @@ async function askModel(model, { system, prompt, schema, output }, timeoutMs) {
   try {
     const value = output.parse(JSON.parse(response.text));
     breakers.delete(model);
+    lastAnswered = 'gemini';
     return value;
   } catch {
     recordFailure(model, {});
@@ -157,6 +162,7 @@ async function postToOpenRouter({ system, prompt, schema, output }, signal) {
     const text = choice.message.content.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
     const value = output.parse(JSON.parse(text));
     breakers.delete(name);
+    lastAnswered = 'openrouter';
     return value;
   } catch {
     recordFailure(name, {});

@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { ApiError } from './lib/errors.js';
 import { prisma } from './lib/prisma.js';
 import { redis } from './lib/redis.js';
+import { adminRouter } from './routes/admin.js';
 import { apiNotFound, errorHandler } from './middleware/errors.js';
 import { authRouter } from './routes/auth.js';
 import { matchesRouter } from './routes/matches.js';
@@ -55,6 +56,7 @@ export function createApp({ engines = new Map() } = {}) {
   api.use('/auth', authRouter);
   api.use('/matches', matchesRouter(engines));
   api.use('/push', pushRouter);
+  api.use('/admin', adminRouter);
   api.use(apiNotFound);
   app.use('/api', api);
 

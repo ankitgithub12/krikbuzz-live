@@ -88,7 +88,7 @@ function Users() {
   return (
     <Card aria-label="Users">
       <CardTitle>Users</CardTitle>
-      <Input type="search" aria-label="Search by name or email" placeholder="Search by name or email" value={search} maxLength={100} onChange={(e) => setSearch(e.target.value)} />
+      <Input type="search" aria-label="Search by name or full email" placeholder="Search by name or full email" value={search} maxLength={100} onChange={(e) => setSearch(e.target.value)} />
       <QueryState query={query}>
         {(users) => users.length === 0 ? <EmptyState title="Nobody matches that" /> : (
           <>

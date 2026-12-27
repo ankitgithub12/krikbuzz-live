@@ -99,7 +99,8 @@ async function previousGame(match, game) {
     firstTeam: first.batting.name,
     secondTeam: second.batting.name,
   });
-  return { game, result, runs: second.board.runs, wickets: second.board.wickets };
+  // Only a game given up part way has no result once a later one exists.
+  return { game, result: result ?? 'No result: the match was restarted', runs: second.board.runs, wickets: second.board.wickets };
 }
 
 const inningsSummary = ({ number, batting, bowling, board }, maxOvers) => {
@@ -161,7 +162,8 @@ export async function buildSnapshot(matchId) {
   const batter = (id) => (board.isComplete ? null : (board.batters.find((b) => b.playerId === id) ?? null));
   return {
     ...base,
-    lastSeq: current.lastSeq,
+    // A game that has just been restarted has no balls of its own yet.
+    lastSeq: current.lastSeq || match.lastSeq,
     game: Math.ceil(current.number / 2),
     innings: inningsSummary(current, match.oversPerInnings),
     previousInnings: innings.length === 2 ? inningsSummary(innings[0], match.oversPerInnings) : null,
@@ -204,6 +206,17 @@ export async function listMatches() {
   return Promise.all(matches.map((m) => getSnapshot(m.id)));
 }
 
+/** Each over with the total and run rate at its end, so the browser never adds up runs. */
+function withRunRate(overs) {
+  let total = 0;
+  let legalBalls = 0;
+  return overs.map(({ over, runs, wickets, bowler, end, balls }) => {
+    total += runs;
+    legalBalls += balls.filter((b) => b.isLegal).length;
+    return { over, runs, wickets, bowler, end, total, runRate: runRate(total, legalBalls) };
+  });
+}
+
 export async function getScorecard(matchId) {
   const { match, innings, result } = await loadGame(matchId);
   return {
@@ -215,7 +228,7 @@ export async function getScorecard(matchId) {
       fallOfWickets: entry.board.fallOfWickets,
       partnership: entry.board.partnership,
       overs: entry.board.overs,
-      overSummaries: entry.board.overSummaries.map(({ over, runs, wickets, bowler, end }) => ({ over, runs, wickets, bowler, end })),
+      overSummaries: withRunRate(entry.board.overSummaries),
     })),
   };
 }

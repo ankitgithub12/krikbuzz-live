@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { toast } from 'sonner';
 import { AlertsCard } from '@/components/AlertsCard';
 import { Card, CardTitle } from '@/components/Card';
 import { Icon } from '@/components/Layout';
@@ -9,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { useLeaderboard, usePredictions } from '@/hooks/queries';
 import { removeAlerts } from '@/lib/alerts';
 import { api } from '@/lib/api';
+import { share, shareText } from '@/lib/share';
 import { gameOf, outcomeChip, percent, tierFor } from '@/lib/tiers';
 import { cn, DEMO_MATCH_ID, initials, plural } from '@/lib/utils';
 import { useAuth } from '@/stores/auth';
@@ -77,6 +79,10 @@ export function ProfilePage() {
   const points = summary?.points ?? 0;
   const today = query.data?.predictions.filter((p) => gameOf(p.innings) === snapshot?.game).reduce((sum, p) => sum + (p.points ?? 0) + (p.bonus ?? 0), 0) ?? 0;
   const tier = tierFor(points);
+  const shareRank = () =>
+    share(shareText(board.me, board.me.fans), `${window.location.origin}/predictions`)
+      .then((copied) => copied && toast.success('Copied. Paste it anywhere to share.'))
+      .catch(() => toast.error('This browser would not let the page share or copy.'));
 
   async function logOut() {
     // The next person on this browser must not get this fan's alerts.
@@ -106,6 +112,7 @@ export function ProfilePage() {
         subtitle={<span className="break-all">{user.email}</span>}>
         <Metric icon="emoji_events" label="Rank" value={board?.me ? `#${board.me.rank}` : '-'} />
         <Metric highlight label="Total" value={`${points} pts`} />
+        {board?.me && <Button onClick={shareRank}>Share my rank</Button>}
         <Button variant="outline" onClick={logOut}>Log out</Button>
       </PageBanner>
 

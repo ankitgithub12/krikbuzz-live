@@ -156,9 +156,13 @@ const INTENTS = [
 ];
 
 /** Answer a recognised question from the facts, or say the data cannot. */
+const ELSEWHERE = /\b(world cup|ipl|tournament|season|career|yesterday|tomorrow|last (match|game|year|week)|(19|20)\d\d)\b/;
+
 export function answerFromFacts(question, facts) {
   if (!facts.currentInnings) return CANNOT_ANSWER;
   const text = question.toLowerCase().trim();
+  // Only this game is stored, so a question about another time or tournament has no answer here.
+  if (ELSEWHERE.test(text)) return CANNOT_ANSWER;
   const intent = INTENTS.find(({ match }) => match.test(text));
   return intent?.answer(facts) ?? CANNOT_ANSWER;
 }

@@ -4,6 +4,40 @@ A real-time cricket match centre: ball-by-ball scores, over predictions, a live 
 
 A demo match with the ID `demo` runs forever, with a new ball every 2.5 seconds. Its teams and players are fictional.
 
+## Screenshots
+
+**Home: live score, next-over question and leaderboard**
+
+![Home: live score, next-over question and leaderboard](docs/screenshots/home.png)
+
+**Match centre with ball-by-ball commentary**
+
+![Match centre with ball-by-ball commentary](docs/screenshots/match.png)
+
+**Total, runs per over and run rate**
+
+![Total, runs per over and run rate](docs/screenshots/charts.png)
+
+**Over predictions**
+
+![Over predictions](docs/screenshots/predictions.png)
+
+**Leaderboard**
+
+![Leaderboard](docs/screenshots/leaderboard.png)
+
+**Fan chat with dugouts and reactions**
+
+![Fan chat with dugouts and reactions](docs/screenshots/chat.png)
+
+**Ask the Match, including a question it refuses**
+
+![Ask the Match, including a question it refuses](docs/screenshots/ask.png)
+
+**On a phone**
+
+<img src="docs/screenshots/mobile.png" alt="Home page on a phone" width="300">
+
 ## Run it locally
 
 You need Node.js 22 or newer and Docker.
@@ -28,6 +62,8 @@ Every setting is described in [.env.example](.env.example). The server refuses t
 | Commentary | Every ball gets a rule-based line |
 | Ask the Match | Common questions are answered by backend logic, others get "cannot answer" |
 | Chat | Messages are refused with 503, because they cannot be moderated |
+
+**Backup provider.** Set `OPENROUTER_API_KEY` and, whenever Gemini fails (no credit, quota, outage or no key), moderation, Ask, commentary and summaries go to `OPENROUTER_MODEL` on [OpenRouter](https://openrouter.ai) instead. The same checks apply to its replies. A message Gemini's safety filter refuses is not passed on. Chat text and match facts are then sent to OpenRouter as well as Google.
 
 Set `MODERATION_REQUIRED=false` to fall back to the built-in word filter when Gemini is unavailable. Don't use that in public.
 
@@ -76,7 +112,7 @@ Errors look like `{"error": {"code": "...", "message": "..."}}`. "Fan" means a `
 | `GET /api/matches/:id/chat` | Public | |
 | `POST /api/matches/:id/chat` | Fan | 422 blocked, 429 rate limited, 503 cannot be moderated |
 | `POST /api/matches/:id/ask` | Fan | `{answer}` |
-| `POST /api/matches/:id/simulate` | Admin | `{"action": "start" \| "pause" \| "bowl", "outcome": "SIX"}`. No body means start |
+| `POST /api/matches/:id/simulate` | Admin | `{"action": "start" \| "pause" \| "restart" \| "bowl", "outcome": "SIX"}`. No body means start. `restart` ends the game and begins the next, keeping all history |
 
 **Numbering.** `over` starts at 1, so the fifth over is `5`, and `overs` holds cricket notation such as `"4.3"`. Innings numbers keep counting as the demo loops: game N is innings 2N-1 and 2N. That is what keeps "one prediction per innings and over" true forever.
 
@@ -104,6 +140,8 @@ Clients get missed balls, then `ready`, then live events: `ball`, `score`, `comm
 Chat messages can carry a team, which is what the two "dugout" tabs filter on.
 Match alerts, password reset emails and Google or Apple sign-in stay off until their
 settings in `.env.example` are filled in.
+
+**Google sign-in.** In Google Cloud Console choose APIs & Services, then Credentials, and create an OAuth client ID of type *Web application*. Under *Authorised JavaScript origins* add `http://localhost`, `http://localhost:4000` and your live address. No redirect URI or client secret is needed. Put the ID in `.env` as `GOOGLE_CLIENT_ID` and restart the app.
 
 ## Limits
 

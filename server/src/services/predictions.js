@@ -270,6 +270,9 @@ export async function getStandings(matchId) {
 
 /** A fan's own row, even when they are outside the visible top 100. */
 export async function getStanding(matchId, userId, game) {
-  const row = (await rankings(matchId, game)).find((r) => r.userId === userId);
-  return row ? { rank: row.rank, points: row.points, predictions: row.predictions } : null;
+  const rows = await rankings(matchId, game);
+  const row = rows.find((r) => r.userId === userId);
+  if (!row) return null;
+  const { rank, points, predictions, exact, streak } = row;
+  return { rank, points, predictions, exact, streak, fans: rows.length };
 }

@@ -59,7 +59,9 @@ describe('hostile input', () => {
   it('keeps only a few alert subscriptions per fan', async () => {
     const fan = await t.user();
     const endpoint = (i) => `https://fcm.googleapis.com/fcm/send/${t.matchId}-${i}`;
-    for (let i = 0; i < 8; i += 1) await t.api.post('/api/push/subscribe').set(fan.auth).send({ endpoint: endpoint(i) });
+    // All alerts off: a wake-up from another test file would reach the real push service.
+    const off = { reminders: false, wickets: false, ranks: false };
+    for (let i = 0; i < 8; i += 1) await t.api.post('/api/push/subscribe').set(fan.auth).send({ endpoint: endpoint(i), ...off });
     const rows = await prisma.pushSubscription.findMany({ where: { userId: fan.id } });
     expect(rows).toHaveLength(5);
     expect(rows.map((r) => r.endpoint)).toContain(endpoint(7));

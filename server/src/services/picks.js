@@ -1,7 +1,7 @@
 import { BALLS_PER_OVER } from '../domain/cricket.js';
-import { ApiError, notFound } from '../lib/errors.js';
+import { ApiError } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
-import { buildSnapshot } from './matches.js';
+import { buildSnapshot, getSnapshot } from './matches.js';
 
 /** Questions about a match besides "how many runs in this over". Polls are worth no points. */
 export const PICK_POINTS = { POWERPLAY: 15, BOUNDARY: 10, WINNER: 0, BATTER: 0 };
@@ -65,7 +65,7 @@ const sameQuestion = (a, b) => a.kind === b.kind && a.inningsNumber === b.inning
 
 /** Open questions with the crowd's votes, plus this fan's own answer. */
 export async function getQuestions(matchId, userId) {
-  const questions = openQuestions(await buildSnapshot(matchId));
+  const questions = openQuestions(await getSnapshot(matchId));
   const where = { matchId, OR: questions.map((q) => ({ kind: q.kind, inningsNumber: q.innings, ref: q.ref })) };
   const [votes, mine] = await Promise.all([
     prisma.pick.groupBy({ by: ['kind', 'inningsNumber', 'ref', 'choice'], where, _count: true }),
@@ -83,25 +83,36 @@ export async function getQuestions(matchId, userId) {
   });
 }
 
+/**
+ * The scoreboard is read before the transaction: reading it from inside would
+ * need a second database connection while holding one, and a crowd answering at
+ * once would use up the pool. The lock then proves no ball has been stored since.
+ */
 export async function submitPick({ userId, matchId, kind, innings, ref, choice }) {
-  try {
-    await prisma.$transaction(async (tx) => {
-      // Share lock: no ball can be stored while the question is checked and answered.
-      const [match] = await tx.$queryRaw`SELECT id FROM "Match" WHERE id = ${matchId} FOR SHARE`;
-      if (!match) throw notFound('Match');
-      const question = openQuestions(await buildSnapshot(matchId)).find((q) => q.kind === kind);
-      if (!question?.open || question.innings !== innings || question.ref !== ref) {
-        throw new ApiError(409, 'PICK_LOCKED', 'That question has closed. Try the next one.');
-      }
-      if (!question.choices.some((c) => c.value === choice)) {
-        throw new ApiError(400, 'INVALID_CHOICE', 'That is not one of the choices.');
-      }
-      await tx.pick.create({ data: { userId, matchId, inningsNumber: innings, kind, ref, choice } });
-    });
-  } catch (error) {
-    if (error.code === 'P2002') throw new ApiError(409, 'DUPLICATE_PICK', 'You have already answered this one.');
-    throw error;
+  const closed = () => new ApiError(409, 'PICK_LOCKED', 'That question has closed. Try the next one.');
+  let snapshot = await getSnapshot(matchId);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const question = openQuestions(snapshot).find((q) => q.kind === kind);
+    if (!question?.open || question.innings !== innings || question.ref !== ref) throw closed();
+    if (!question.choices.some((c) => c.value === choice)) {
+      throw new ApiError(400, 'INVALID_CHOICE', 'That is not one of the choices.');
+    }
+    try {
+      const saved = await prisma.$transaction(async (tx) => {
+        // Share lock: no ball can be stored while the answer is saved.
+        const [match] = await tx.$queryRaw`SELECT "lastSeq" FROM "Match" WHERE id = ${matchId} FOR SHARE`;
+        if (match.lastSeq !== snapshot.lastSeq) return false;
+        await tx.pick.create({ data: { userId, matchId, inningsNumber: innings, kind, ref, choice } });
+        return true;
+      });
+      if (saved) return;
+    } catch (error) {
+      if (error.code === 'P2002') throw new ApiError(409, 'DUPLICATE_PICK', 'You have already answered this one.');
+      throw error;
+    }
+    snapshot = await buildSnapshot(matchId);
   }
+  throw closed();
 }
 
 const bowled = (matchId, inningsNumber, overs) =>

@@ -2,7 +2,7 @@ import { createPrivateKey, sign } from 'node:crypto';
 import { config } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { prisma } from '../lib/prisma.js';
-import { getStanding } from './predictions.js';
+import { getStandings } from './predictions.js';
 
 /**
  * Browser push with no payload: the push service only wakes the service worker,
@@ -60,9 +60,13 @@ async function wake(subscription, notification) {
 
 async function notify(where, notification) {
   if (!publicKey()) return;
-  const subscriptions = await prisma.pushSubscription.findMany({ where, take: 1000 });
-  const results = await Promise.allSettled(subscriptions.map((s) => wake(s, notification)));
-  const failed = results.filter((r) => r.status === 'rejected').length;
+  const subscriptions = await prisma.pushSubscription.findMany({ where });
+  let failed = 0;
+  // In batches, so a big crowd does not open thousands of connections at once.
+  for (let start = 0; start < subscriptions.length; start += 100) {
+    const results = await Promise.allSettled(subscriptions.slice(start, start + 100).map((s) => wake(s, notification)));
+    failed += results.filter((r) => r.status === 'rejected').length;
+  }
   if (failed) logger.warn({ failed }, 'some alerts were not delivered');
 }
 
@@ -94,9 +98,11 @@ export async function alertOnBall(matchId, event, snapshot) {
 
 export async function alertOnRanks(matchId) {
   if (!publicKey()) return;
-  const subscriptions = await prisma.pushSubscription.findMany({ where: { ranks: true }, take: 1000 });
+  const subscriptions = await prisma.pushSubscription.findMany({ where: { ranks: true } });
+  if (subscriptions.length === 0) return;
+  const standings = await getStandings(matchId);
   for (const subscription of subscriptions) {
-    const standing = await getStanding(matchId, subscription.userId);
+    const standing = standings.get(subscription.userId);
     if (!standing || standing.rank === subscription.lastRank) continue;
     const { endpoint, lastRank } = subscription;
     await prisma.pushSubscription.updateMany({ where: { endpoint }, data: { lastRank: standing.rank } });

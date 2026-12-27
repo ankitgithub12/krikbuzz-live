@@ -263,6 +263,11 @@ export async function getLeaderboard(matchId, game) {
   return rows;
 }
 
+/** Every fan's row by user id. */
+export async function getStandings(matchId) {
+  return new Map((await rankings(matchId)).map((row) => [row.userId, row]));
+}
+
 /** A fan's own row, even when they are outside the visible top 100. */
 export async function getStanding(matchId, userId, game) {
   const row = (await rankings(matchId, game)).find((r) => r.userId === userId);

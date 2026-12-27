@@ -14,6 +14,8 @@ const subscribeBody = z.object({
   wickets: z.boolean().optional(),
   ranks: z.boolean().optional(),
 });
+/** Phone, laptop and a few spares. More would let one account slow everyone's alerts. */
+const MAX_PER_FAN = 5;
 const choices = ({ reminders, wickets, ranks }) => ({ reminders, wickets, ranks });
 
 export const pushRouter = Router();
@@ -28,6 +30,14 @@ pushRouter.post('/subscribe', requireAuth, async (req, res) => {
     create: { endpoint: body.endpoint, userId: req.user.id, ...choices(body) },
     update: { userId: req.user.id, pending: null, ...choices(body) },
   });
+  const extra = await prisma.pushSubscription.findMany({
+    where: { userId: req.user.id, endpoint: { not: body.endpoint } },
+    skip: MAX_PER_FAN - 1,
+    select: { endpoint: true },
+  });
+  if (extra.length > 0) {
+    await prisma.pushSubscription.deleteMany({ where: { endpoint: { in: extra.map((s) => s.endpoint) } } });
+  }
   res.status(201).json(choices(saved));
 });
 

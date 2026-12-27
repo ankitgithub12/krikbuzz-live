@@ -4,12 +4,16 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { config } from './config.js';
+import { ApiError } from './lib/errors.js';
 import { prisma } from './lib/prisma.js';
 import { redis } from './lib/redis.js';
 import { apiNotFound, errorHandler } from './middleware/errors.js';
 import { authRouter } from './routes/auth.js';
 import { matchesRouter } from './routes/matches.js';
 import { pushRouter } from './routes/push.js';
+
+const hasNul = (value) =>
+  typeof value === 'string' ? value.includes('\0') : Boolean(value) && typeof value === 'object' && Object.values(value).some(hasNul);
 
 export function createApp({ engines = new Map() } = {}) {
   const app = express();
@@ -32,6 +36,13 @@ export function createApp({ engines = new Map() } = {}) {
   const api = express.Router();
   api.use(cors({ origin: config.CORS_ORIGIN, exposedHeaders: ['Retry-After', 'X-Has-More'] }));
   api.use(express.json({ limit: '10kb' }));
+  // PostgreSQL cannot store a NUL character, so turn it away here rather than failing later.
+  api.use((req, res, next) => {
+    if (req.url.includes('%00') || hasNul(req.body)) {
+      throw new ApiError(400, 'BAD_REQUEST', 'The request contains characters that cannot be used.');
+    }
+    next();
+  });
   api.get('/health', (req, res) => res.json({ status: 'ok' }));
   /** Checks dependencies, for load balancers. */
   api.get('/ready', async (req, res) => {

@@ -21,13 +21,20 @@ async function seedAdmin() {
   const password = process.env.ADMIN_PASSWORD;
   if (!email || !password) return console.log('ADMIN_EMAIL or ADMIN_PASSWORD not set, no admin created.');
   if (password.length < 8) throw new Error('ADMIN_PASSWORD must have at least 8 characters.');
+  await ensureAdmin({ email, password });
+  return console.log(`Admin ready: ${email}`);
+}
+
+export async function ensureAdmin({ email, password }) {
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing?.role === 'ADMIN' && (await bcrypt.compare(password, existing.passwordHash))) return;
   const passwordHash = await bcrypt.hash(password, config.BCRYPT_ROUNDS);
   await prisma.user.upsert({
     where: { email },
     create: { email, passwordHash, name: 'Match Admin', role: 'ADMIN' },
-    update: { passwordHash, role: 'ADMIN' },
+    // Whoever registered this address first must not stay signed in as admin.
+    update: { passwordHash, role: 'ADMIN', passwordChangedAt: new Date() },
   });
-  return console.log(`Admin ready: ${email}`);
 }
 
 if (import.meta.main) {

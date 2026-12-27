@@ -106,10 +106,19 @@ const unusablePassword = () => bcrypt.hash(randomUUID(), config.BCRYPT_ROUNDS);
 export async function signInWith({ provider, idToken }) {
   const claims = await verifyIdToken(provider, idToken);
   const email = claims.email.toLowerCase();
+  try {
+    return await findOrCreate(provider, email, claims.name);
+  } catch (error) {
+    if (error.code !== 'P2002') throw error;
+    return findOrCreate(provider, email, claims.name); // another tab created it first
+  }
+}
+
+async function findOrCreate(provider, email, name) {
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user) {
     return session(await prisma.user.create({
-      data: { email, name: displayName(claims.name, email), passwordHash: await unusablePassword(), oauthProvider: provider },
+      data: { email, name: displayName(name, email), passwordHash: await unusablePassword(), oauthProvider: provider },
     }));
   }
   if (user.oauthProvider) return session(user);

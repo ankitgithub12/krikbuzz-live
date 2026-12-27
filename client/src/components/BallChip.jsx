@@ -1,13 +1,12 @@
 import { ballLabel, describeBall, oversLabel } from '@/lib/cricket';
 import { cn } from '@/lib/utils';
 
-const tone = ({ isWicket, isLegal, runs, extraType }) => {
-  if (isWicket) return 'bg-wicket text-night';
-  if (!isLegal) return 'border-2 border-dashed border-extra text-extra';
-  if (extraType) return 'bg-extra/20 text-extra';
-  if (runs === 6) return 'bg-pitch text-night';
-  if (runs === 4) return 'bg-boundary text-night';
-  return runs === 0 ? 'bg-raised text-muted' : 'bg-line text-ink';
+const tone = ({ isWicket, isLegal, runs }) => {
+  if (isWicket) return 'bg-light-error text-light-on-primary';
+  if (!isLegal) return 'border-2 border-dashed border-light-tertiary text-light-tertiary';
+  if (runs === 6) return 'bg-light-primary text-light-on-primary';
+  if (runs === 4) return 'bg-light-secondary text-light-on-secondary';
+  return 'border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface';
 };
 
 /** One delivery. Illegal balls are dashed outlines, so they never look like one of the six. */
@@ -17,7 +16,7 @@ export function BallChip({ ball, className, animate = false }) {
       role="img"
       aria-label={`${oversLabel(ball.over, ball.ball)}: ${describeBall(ball)}`}
       className={cn(
-        'grid size-10 shrink-0 place-items-center rounded-full text-sm font-bold tabular-nums',
+        'grid size-10 shrink-0 place-items-center rounded-full font-mono text-mono-sm tabular-nums',
         tone(ball),
         animate && 'animate-land',
         className,

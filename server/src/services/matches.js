@@ -1,5 +1,6 @@
 import { BALLS_PER_OVER, describeResult, replayInnings, runRate } from '../domain/cricket.js';
 import { nextPredictableOver } from '../domain/predictions.js';
+import { winProbability } from '../domain/winProbability.js';
 import { notFound } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import { prisma } from '../lib/prisma.js';
@@ -67,6 +68,37 @@ export async function loadGame(matchId) {
   return { match, innings, result };
 }
 
+/** How the game before this one finished, or null for the first game. */
+async function previousGame(match, game) {
+  if (game < 1) return null;
+  const rows = await prisma.innings.findMany({
+    where: { matchId: match.id, number: { in: [game * 2 - 1, game * 2] } },
+    orderBy: { number: 'asc' },
+    include: { balls: { orderBy: { seq: 'asc' } } },
+  });
+  if (rows.length < 2) return null;
+  const [first, second] = await Promise.all(
+    rows.map(async (row) => {
+      const [batting, bowling] = await Promise.all([getTeam(row.battingTeamId), getTeam(row.bowlingTeamId)]);
+      const board = replayInnings({
+        balls: row.balls,
+        batting: batting.players,
+        bowling: bowling.players,
+        maxOvers: match.oversPerInnings,
+        target: row.target,
+      });
+      return { batting, board };
+    }),
+  );
+  const result = describeResult({
+    first: first.board,
+    second: second.board,
+    firstTeam: first.batting.name,
+    secondTeam: second.batting.name,
+  });
+  return { game, result, runs: second.board.runs, wickets: second.board.wickets };
+}
+
 const inningsSummary = ({ number, batting, bowling, board }, maxOvers) => {
   const ballsLeft = maxOvers * BALLS_PER_OVER - board.legalBalls;
   const runsNeeded = board.target === null ? null : Math.max(0, board.target - board.runs);
@@ -84,6 +116,9 @@ const inningsSummary = ({ number, batting, bowling, board }, maxOvers) => {
     target: board.target,
     runsNeeded,
     ballsLeft,
+    fours: board.batters.reduce((sum, b) => sum + b.fours, 0),
+    sixes: board.batters.reduce((sum, b) => sum + b.sixes, 0),
+    projected: board.isComplete ? board.runs : Math.round(board.runs + (board.runRate * ballsLeft) / BALLS_PER_OVER),
     requiredRate: runsNeeded === null || ballsLeft === 0 ? null : runRate(runsNeeded, ballsLeft),
     isComplete: board.isComplete,
   };
@@ -113,6 +148,8 @@ export async function buildSnapshot(matchId) {
     currentOver: null,
     nextOver: { innings: 1, over: 1 },
     result,
+    previousGame: null,
+    winProbability: 50,
   };
   if (innings.length === 0) return base;
 
@@ -130,7 +167,9 @@ export async function buildSnapshot(matchId) {
     bowler: board.bowlers.find((b) => b.playerId === board.lastBowlerId) ?? null,
     partnership: board.partnership,
     freeHit: board.freeHit,
-    recentBalls: board.overSummaries.slice(-4).flatMap((o) => o.balls).slice(-18),
+    recentBalls: board.overSummaries.slice(-4).flatMap((o) => o.balls),
+    previousGame: await previousGame(match, Math.ceil(current.number / 2) - 1),
+    winProbability: winProbability(board, match.oversPerInnings),
     currentOver: board.overSummaries.at(-1),
     nextOver: nextPredictableOver({
       number: current.number,
@@ -173,7 +212,7 @@ export async function getScorecard(matchId) {
       fallOfWickets: entry.board.fallOfWickets,
       partnership: entry.board.partnership,
       overs: entry.board.overs,
-      overSummaries: entry.board.overSummaries.map(({ over, runs, wickets, bowler }) => ({ over, runs, wickets, bowler })),
+      overSummaries: entry.board.overSummaries.map(({ over, runs, wickets, bowler, end }) => ({ over, runs, wickets, bowler, end })),
     })),
   };
 }

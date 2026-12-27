@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { config } from '../config.js';
 import { answerFromFacts, buildFacts, CANNOT_ANSWER, isNumericallyGrounded } from '../domain/grounding.js';
 import { logger } from '../lib/logger.js';
-import { generateJson } from './gemini.js';
+import { generateJson, withBackup } from './gemini.js';
 import { loadGame } from './matches.js';
 
 const SYSTEM = `You answer cricket fans' questions about one match, using only the FACTS JSON.
@@ -34,7 +33,7 @@ export async function askTheMatch(matchId, question) {
 
   try {
     const reply = await generateJson({
-      model: config.GEMINI_MODEL,
+      model: withBackup(),
       system: SYSTEM,
       prompt: `FACTS:\n${JSON.stringify(facts)}\n\nQUESTION:\n${JSON.stringify(question)}`,
       schema,

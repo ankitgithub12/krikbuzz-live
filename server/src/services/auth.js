@@ -12,8 +12,11 @@ const DUMMY_HASH = bcrypt.hashSync(randomUUID(), config.BCRYPT_ROUNDS);
 
 const publicUser = ({ id, email, name, role, createdAt }) => ({ id, email, name, role, createdAt });
 
-const session = (user) => ({
-  token: jwt.sign({}, config.JWT_SECRET, {
+/** A password change makes every earlier token stale. */
+const passwordVersion = (user) => user.passwordChangedAt?.getTime() ?? 0;
+
+export const session = (user) => ({
+  token: jwt.sign({ pv: passwordVersion(user) }, config.JWT_SECRET, {
     algorithm: ALGORITHM,
     subject: user.id,
     jwtid: randomUUID(),
@@ -51,7 +54,7 @@ export async function authenticate(token) {
     redis.exists(key('revoked', claims.jti)),
     prisma.user.findUnique({ where: { id: claims.sub } }),
   ]);
-  if (revoked || !user) throw invalid;
+  if (revoked || !user || (claims.pv ?? 0) !== passwordVersion(user)) throw invalid;
   return { user: publicUser(user), claims };
 }
 

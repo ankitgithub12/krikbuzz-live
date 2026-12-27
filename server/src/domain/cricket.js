@@ -170,6 +170,15 @@ export function replayInnings({ balls, batting, bowling, maxOvers, target = null
     }
 
     over.balls.push(ballSummary(ball));
+    // The score as it stood after this over's latest ball.
+    over.end = {
+      runs,
+      wickets,
+      batters: [strikerId, nonStrikerId]
+        .map((id) => batters.get(id))
+        .filter(Boolean)
+        .map(({ name, runs: scored, balls: faced }) => ({ name, runs: scored, balls: faced })),
+    };
 
     if (legal && legalBalls % BALLS_PER_OVER === 0) {
       if (overConceded === 0) bowler.maidens += 1;

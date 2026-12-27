@@ -93,6 +93,40 @@ describe('moderation', () => {
     expect(await stored()).toBe(before);
   });
 
+  describe('when the main model is down', () => {
+    const verdict = ({ prompt }) => ({ json: { decision: prompt.includes('nasty') ? 'BLOCKED' : 'ALLOWED' } });
+    const mainDown = (backup = verdict) => (request) =>
+      request.model === 'test-main' ? { status: 503 } : backup(request);
+
+    it('lets the backup model decide', async () => {
+      gemini.reply = mainDown();
+      const fan = await t.user();
+      expect((await say(fan, 'hello')).status).toBe(201);
+      expect((await say(fan, 'a nasty remark')).status).toBe(422);
+    });
+
+    it('does not let a hung main model use up the whole time budget', async () => {
+      const hang = () => new Promise((resolve) => setTimeout(resolve, 2500, { status: 503 }));
+      gemini.reply = (request) => (request.model === 'test-main' ? hang() : verdict(request));
+      expect((await say(await t.user(), 'hello')).status).toBe(201);
+    });
+
+    it('retries the backup once', async () => {
+      let backupCalls = 0;
+      gemini.reply = mainDown((request) => ((backupCalls += 1) === 1 ? { status: 503 } : verdict(request)));
+      expect((await say(await t.user(), 'hello')).status).toBe(201);
+      expect(backupCalls).toBe(2);
+    });
+
+    it('still asks the backup when earlier failures have rested every model', async () => {
+      gemini.reply = () => ({ status: 429 });
+      const fan = await t.user();
+      expect((await say(fan, 'hello')).status).toBe(503);
+      gemini.reply = mainDown();
+      expect((await say(fan, 'hello again')).status).toBe(201);
+    });
+  });
+
   it('sees through disguises but not into innocent words', () => {
     for (const text of ['FUUUCK', 'f.u.c.k this', 'f u c k', 'b!tch', 'go kill yourself', 'fu\u200bck']) {
       expect(containsAbuse(text), text).toBe(true);

@@ -10,9 +10,31 @@ export const useMatches = () =>
 export const useScorecard = (matchId) =>
   useQuery({ queryKey: ['scorecard', matchId], queryFn: () => api.get(matchUrl(matchId, 'scorecard')) });
 
-export const useLeaderboard = (matchId) => {
+export const usePlayer = (matchId, playerId) =>
+  useQuery({
+    queryKey: ['player', matchId, playerId],
+    queryFn: () => api.get(matchUrl(matchId, `players/${playerId}`)).then((d) => d.player),
+    enabled: Boolean(playerId),
+  });
+
+export const useSquads = (matchId) =>
+  useQuery({ queryKey: ['squads', matchId], queryFn: () => api.get(matchUrl(matchId, 'squads')), staleTime: Infinity });
+
+export const useCrowd = (matchId, next) =>
+  useQuery({
+    queryKey: ['crowd', matchId, next?.innings, next?.over],
+    queryFn: () => api.get(matchUrl(matchId, `crowd?innings=${next.innings}&over=${next.over}`)),
+    enabled: Boolean(next),
+    refetchInterval: 5_000,
+  });
+
+/** All games by default, or one game. */
+export const useLeaderboard = (matchId, game) => {
   const userId = useAuth((s) => s.user?.id);
-  return useQuery({ queryKey: ['leaderboard', matchId, userId], queryFn: () => api.get(matchUrl(matchId, 'leaderboard')) });
+  return useQuery({
+    queryKey: ['leaderboard', matchId, userId, game ?? 'all'],
+    queryFn: () => api.get(matchUrl(matchId, game ? `leaderboard?game=${game}` : 'leaderboard')),
+  });
 };
 
 export const usePredictions = (matchId) => {
@@ -24,25 +46,64 @@ export const usePredictions = (matchId) => {
   });
 };
 
-export const useChat = (matchId) =>
-  useQuery({ queryKey: ['chat', matchId], queryFn: () => api.get(matchUrl(matchId, 'chat')).then((d) => d.messages) });
+export const useChat = (matchId) => {
+  // Which reactions are mine depends on who is asking.
+  const userId = useAuth((s) => s.user?.id);
+  return useQuery({ queryKey: ['chat', matchId, userId], queryFn: () => api.get(matchUrl(matchId, 'chat')).then((d) => d.messages) });
+};
+
+export function useReact(matchId) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, kind }) => api.post(matchUrl(matchId, `chat/${messageId}/reactions`), { kind }),
+    onSuccess: ({ reactions, mine }, { messageId }) =>
+      queryClient.setQueriesData({ queryKey: ['chat', matchId] }, (old) => old?.map((m) => (m.id === messageId ? { ...m, reactions, mine } : m))),
+  });
+}
+
+export const useOnline = (matchId) =>
+  useQuery({ queryKey: ['online', matchId], queryFn: () => api.get(matchUrl(matchId, 'online')).then((d) => d.online), refetchInterval: 10_000 });
+
+export const useQuestions = (matchId) => {
+  const userId = useAuth((s) => s.user?.id);
+  return useQuery({
+    queryKey: ['questions', matchId, userId],
+    queryFn: () => api.get(matchUrl(matchId, 'questions')).then((d) => d.questions),
+    refetchInterval: 5_000,
+  });
+};
+
+export function usePick(matchId) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body) => api.post(matchUrl(matchId, 'picks'), body),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['questions', matchId] }),
+  });
+}
+
+export const useProviders = () => useQuery({ queryKey: ['providers'], queryFn: () => api.get('/auth/providers'), staleTime: Infinity });
+
+export const usePushKey = () => useQuery({ queryKey: ['push-key'], queryFn: () => api.get('/push/key').then((d) => d.publicKey), staleTime: Infinity });
 
 export function usePredict(matchId) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body) => api.post(matchUrl(matchId, 'predictions'), body),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['predictions', matchId] }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['predictions', matchId] });
+      queryClient.invalidateQueries({ queryKey: ['crowd', matchId] });
+    },
   });
 }
 
 export const useSendMessage = (matchId) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (text) => api.post(matchUrl(matchId, 'chat'), { text }),
+    mutationFn: (body) => api.post(matchUrl(matchId, 'chat'), body),
     // The socket usually delivers it first; whichever comes second is ignored.
     onSuccess: ({ message }) =>
-      queryClient.setQueryData(['chat', matchId], (old = []) =>
-        old.some((m) => m.id === message.id) ? old : [...old, message],
+      queryClient.setQueriesData({ queryKey: ['chat', matchId] }, (old) =>
+        !old || old.some((m) => m.id === message.id) ? old : [...old, message],
       ),
   });
 };

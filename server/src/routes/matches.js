@@ -8,10 +8,13 @@ import { enforceRateLimit } from '../lib/rateLimit.js';
 import { optionalAuth, requireAdmin, requireAuth } from '../middleware/auth.js';
 import { askTheMatch } from '../services/ask.js';
 import { fetchBallEvents, fetchRecentBallEvents } from '../services/balls.js';
-import { listMessages, postMessage } from '../services/chat.js';
+import { listMessages, postMessage, REACTIONS, toggleReaction } from '../services/chat.js';
 import { listCommentary } from '../services/commentary.js';
 import { getMatchOrThrow, getScorecard, getSnapshot, listMatches } from '../services/matches.js';
-import { getLeaderboard, getStanding, listPredictions, submitPrediction } from '../services/predictions.js';
+import { getQuestions, PICK_KINDS, submitPick } from '../services/picks.js';
+import { getPlayer, getSquads } from '../services/players.js';
+import { countOnline } from '../services/presence.js';
+import { crowdSplit, getLeaderboard, getStanding, listPredictions, submitPrediction } from '../services/predictions.js';
 
 const MAX_BALLS = 1000;
 const INT_MAX = 2_147_483_647;
@@ -25,6 +28,17 @@ const commentaryQuery = z.object({
   before: z.coerce.number().int().min(1).max(INT_MAX).optional(),
   limit: limit(30, 100),
 });
+const boardQuery = z.object({ game: z.coerce.number().int().min(1).max(INT_MAX / 2).optional() });
+const pickBody = z.object({
+  kind: z.enum(PICK_KINDS),
+  innings: z.number().int().min(1).max(INT_MAX),
+  ref: z.number().int().min(0).max(INT_MAX),
+  choice: z.string().min(1).max(64),
+});
+const crowdQuery = z.object({
+  innings: z.coerce.number().int().min(1).max(INT_MAX),
+  over: z.coerce.number().int().min(1).max(INT_MAX),
+});
 const predictionBody = z.object({
   innings: z.number().int().min(1).max(INT_MAX),
   over: z.number().int().min(1).max(INT_MAX),
@@ -32,6 +46,7 @@ const predictionBody = z.object({
 });
 const chatBody = z.object({
   text: z.string().trim().min(1, 'Write a message first.').max(280, 'Keep messages to 280 characters.'),
+  teamId: z.string().max(64).nullish(),
 });
 const askBody = z.object({
   question: z.string().trim().min(3, 'Ask a longer question.').max(300, 'Keep questions to 300 characters.'),
@@ -67,6 +82,18 @@ export function matchesRouter(engines) {
     return res.json({ balls: balls.slice(0, take) });
   });
 
+  router.get('/:id/squads', async (req, res) => res.json(await getSquads(req.params.id)));
+
+  router.get('/:id/players/:playerId', async (req, res) =>
+    res.json({ player: await getPlayer(req.params.id, req.params.playerId) }),
+  );
+
+  router.get('/:id/crowd', async (req, res) => {
+    const query = crowdQuery.parse(req.query);
+    await getMatchOrThrow(req.params.id);
+    res.json(await crowdSplit({ matchId: req.params.id, ...query }));
+  });
+
   router.get('/:id/commentary', async (req, res) => {
     const query = commentaryQuery.parse(req.query);
     await getMatchOrThrow(req.params.id);
@@ -86,22 +113,45 @@ export function matchesRouter(engines) {
 
   router.get('/:id/leaderboard', optionalAuth, async (req, res) => {
     await getMatchOrThrow(req.params.id);
+    const { game } = boardQuery.parse(req.query);
     const [leaderboard, me] = await Promise.all([
-      getLeaderboard(req.params.id),
-      req.user ? getStanding(req.params.id, req.user.id) : null,
+      getLeaderboard(req.params.id, game),
+      req.user ? getStanding(req.params.id, req.user.id, game) : null,
     ]);
     res.json({ leaderboard, me });
   });
 
-  router.get('/:id/chat', async (req, res) => {
+  router.get('/:id/questions', optionalAuth, async (req, res) => {
+    await getMatchOrThrow(req.params.id);
+    res.json({ questions: await getQuestions(req.params.id, req.user?.id) });
+  });
+
+  router.post('/:id/picks', requireAuth, async (req, res) => {
+    await submitPick({ userId: req.user.id, matchId: req.params.id, ...pickBody.parse(req.body) });
+    res.status(201).json({ questions: await getQuestions(req.params.id, req.user.id) });
+  });
+
+  router.get('/:id/chat', optionalAuth, async (req, res) => {
     const { limit: take } = z.object({ limit: limit(50, 100) }).parse(req.query);
     await getMatchOrThrow(req.params.id);
-    res.json({ messages: await listMessages(req.params.id, take) });
+    res.json({ messages: await listMessages(req.params.id, take, req.user?.id) });
   });
 
   router.post('/:id/chat', requireAuth, async (req, res) => {
-    const { text } = chatBody.parse(req.body);
-    res.status(201).json({ message: await postMessage({ user: req.user, matchId: req.params.id, text }) });
+    const { text, teamId } = chatBody.parse(req.body);
+    res.status(201).json({ message: await postMessage({ user: req.user, matchId: req.params.id, text, teamId }) });
+  });
+
+  router.post('/:id/chat/:messageId/reactions', requireAuth, async (req, res) => {
+    const { kind } = z.object({ kind: z.enum(REACTIONS) }).parse(req.body);
+    const messageId = z.uuid().safeParse(req.params.messageId);
+    if (!messageId.success) throw notFound('Message');
+    res.json(await toggleReaction({ userId: req.user.id, matchId: req.params.id, messageId: messageId.data, kind }));
+  });
+
+  router.get('/:id/online', async (req, res) => {
+    await getMatchOrThrow(req.params.id);
+    res.json({ online: await countOnline(req.params.id) });
   });
 
   router.post('/:id/ask', requireAuth, async (req, res) => {

@@ -59,6 +59,14 @@ model User {
   predictions  Prediction[]
   scores       PredictionScore[]
   messages     ChatMessage[]
+  picks        Pick[]
+  reactions    Reaction[]
+  resets       PasswordReset[]
+  pushes       PushSubscription[]
+  /// Sessions issued before this moment are refused.
+  passwordChangedAt DateTime? @db.Timestamptz(3)
+  /// "google" or "apple" once that provider has proved the email address.
+  oauthProvider     String?
 }
 
 model Team {
@@ -110,6 +118,7 @@ model Match {
   scores          PredictionScore[]
   messages        ChatMessage[]
   commentary      Commentary[]
+  picks           Pick[]
 }
 
 /// Innings numbers never restart: the demo match loops forever, so game N is
@@ -211,6 +220,8 @@ model PredictionScore {
   actualRuns   Int
   actualBucket String
   points       Int
+  /// Streak bonus, kept apart so "points" stays the 10/3/0 score of the over.
+  bonus        Int        @default(0)
   createdAt    DateTime   @default(now()) @db.Timestamptz(3)
   prediction   Prediction @relation(fields: [predictionId], references: [id], onDelete: Cascade)
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -224,9 +235,64 @@ model ChatMessage {
   matchId   String
   userId    String   @db.Uuid
   text      String
+  /// The dugout the fan posted from; null for no side.
+  teamId    String?
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+  reactions Reaction[]
   match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([matchId, createdAt(sort: Desc)])
+}
+
+model Reaction {
+  messageId String      @db.Uuid
+  userId    String      @db.Uuid
+  kind      String
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, kind])
+}
+
+/// Every question other than "runs in this over". `ref` says which one of its
+/// kind: the over, the game, or how many boundaries had been hit.
+model Pick {
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String           @db.Uuid
+  matchId       String
+  inningsNumber Int
+  kind          String
+  ref           Int
+  choice        String
+  status        PredictionStatus @default(PENDING)
+  points        Int              @default(0)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match         Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, matchId, inningsNumber, kind, ref])
+  @@index([matchId, kind, status])
+}
+
+model PasswordReset {
+  tokenHash String    @id
+  userId    String    @db.Uuid
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PushSubscription {
+  endpoint  String   @id
+  userId    String   @db.Uuid
+  reminders Boolean  @default(true)
+  wickets   Boolean  @default(true)
+  ranks     Boolean  @default(false)
+  /// What the service worker shows when it is woken.
+  pending   Json?
+  lastRank  Int?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

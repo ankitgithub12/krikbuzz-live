@@ -1,8 +1,11 @@
 import { BALLS_PER_OVER } from '../domain/cricket.js';
-import { BUCKETS, bucketForRuns, pointsFor, predictionWindow } from '../domain/predictions.js';
+import { BUCKETS, POINTS, bucketForRuns, pointsFor, predictionWindow } from '../domain/predictions.js';
 import { ApiError, notFound } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
 import { key, redis } from '../lib/redis.js';
+import { settlePicks } from './picks.js';
+
+const INT_MAX = 2_147_483_647;
 
 const view = (p) => ({
   id: p.id,
@@ -15,6 +18,7 @@ const view = (p) => ({
   actualRuns: p.score?.actualRuns ?? null,
   actualBucket: p.score?.actualBucket ?? null,
   points: p.score?.points ?? null,
+  bonus: p.score?.bonus ?? null,
 });
 
 export async function submitPrediction({ userId, matchId, innings, over, bucket }) {
@@ -56,21 +60,84 @@ export async function submitPrediction({ userId, matchId, innings, over, bucket 
   }
 }
 
+/** How many fans picked each range for one over. Counts only, no names. */
+export async function crowdSplit({ matchId, innings, over }) {
+  const groups = await prisma.prediction.groupBy({
+    by: ['bucket'],
+    where: { matchId, inningsNumber: innings, over },
+    _count: true,
+  });
+  const buckets = Object.fromEntries(BUCKETS.map((b) => [b, groups.find((g) => g.bucket === b)?._count ?? 0]));
+  return { total: Object.values(buckets).reduce((a, b) => a + b, 0), buckets };
+}
+
+/** Runs of predictions that earned points, over scores listed newest first. */
+function streaks(points) {
+  let current = 0;
+  let best = 0;
+  let run = 0;
+  let unbroken = true;
+  for (const value of points) {
+    run = value > 0 ? run + 1 : 0;
+    best = Math.max(best, run);
+    if (value === 0) unbroken = false;
+    else if (unbroken) current += 1;
+  }
+  return { streak: current, bestStreak: best };
+}
+
 export async function listPredictions({ userId, matchId, limit = 50 }) {
-  const [rows, totals] = await Promise.all([
+  const [rows, scores] = await Promise.all([
     prisma.prediction.findMany({
       where: { userId, matchId },
       orderBy: [{ inningsNumber: 'desc' }, { over: 'desc' }],
       take: limit,
       include: { score: true },
     }),
-    prisma.predictionScore.aggregate({ where: { userId, matchId }, _sum: { points: true }, _count: true }),
+    prisma.predictionScore.findMany({
+      where: { userId, matchId },
+      orderBy: [{ prediction: { inningsNumber: 'desc' } }, { prediction: { over: 'desc' } }],
+      select: { points: true, bonus: true },
+    }),
   ]);
-  const exact = await prisma.predictionScore.count({ where: { userId, matchId, points: pointsFor('0-5', '0-5') } });
+  const extra = await prisma.pick.aggregate({ where: { userId, matchId }, _sum: { points: true } });
+  const points = scores.map((s) => s.points);
   return {
     predictions: rows.map(view),
-    summary: { points: totals._sum.points ?? 0, scored: totals._count, exact },
+    summary: {
+      points: scores.reduce((sum, s) => sum + s.points + s.bonus, extra._sum.points ?? 0),
+      scored: points.length,
+      exact: points.filter((p) => p === POINTS.EXACT).length,
+      ...streaks(points),
+    },
   };
+}
+
+/** Every third scoring prediction in a row earns extra. */
+export const STREAK = { length: 3, bonus: 5 };
+
+async function awardStreaks(tx, matchId, scored) {
+  for (const row of scored.filter((r) => r.points > 0)) {
+    const history = await tx.predictionScore.findMany({
+      where: {
+        userId: row.userId,
+        matchId,
+        prediction: {
+          OR: [
+            { inningsNumber: { lt: row.innings } },
+            { inningsNumber: row.innings, over: { lte: row.over } },
+          ],
+        },
+      },
+      orderBy: [{ prediction: { inningsNumber: 'desc' } }, { prediction: { over: 'desc' } }],
+      select: { points: true },
+    });
+    const broken = history.findIndex((h) => h.points === 0);
+    const run = broken === -1 ? history.length : broken;
+    if (run % STREAK.length !== 0) continue;
+    await tx.predictionScore.update({ where: { predictionId: row.predictionId }, data: { bonus: STREAK.bonus } });
+    row.bonus = STREAK.bonus;
+  }
 }
 
 /** Score every pending prediction for one finished over. Safe to run twice or in parallel. */
@@ -86,12 +153,14 @@ async function settleOver({ matchId, inningsNumber, over, runs }) {
       WHERE p."matchId" = ${matchId} AND p."inningsNumber" = ${inningsNumber} AND p.over = ${over}
         AND p.status = 'PENDING'
       ON CONFLICT ("predictionId") DO NOTHING
-      RETURNING "userId", points`;
+      RETURNING "predictionId", "userId", points`;
     await tx.prediction.updateMany({
       where: { matchId, inningsNumber, over, status: 'PENDING' },
       data: { status: 'SCORED' },
     });
-    return scored.map((s) => ({ ...s, innings: inningsNumber, over, actualRuns: runs, actualBucket: actual }));
+    const rows = scored.map((s) => ({ ...s, bonus: 0, innings: inningsNumber, over, actualRuns: runs, actualBucket: actual }));
+    await awardStreaks(tx, matchId, rows);
+    return rows.map(({ predictionId: _id, ...row }) => row);
   });
 }
 
@@ -104,6 +173,8 @@ export async function settlePredictions(matchId) {
   const groups = await prisma.prediction.groupBy({
     by: ['inningsNumber', 'over'],
     where: { matchId, status: 'PENDING' },
+    // Oldest first, so a streak is counted in the order it happened.
+    orderBy: [{ inningsNumber: 'asc' }, { over: 'asc' }],
   });
   const results = [];
   for (const { inningsNumber, over } of groups) {
@@ -126,37 +197,74 @@ export async function settlePredictions(matchId) {
     const runs = balls.reduce((sum, b) => sum + b.runs + b.extras, 0);
     results.push(...(await settleOver({ matchId, inningsNumber, over, runs })));
   }
-  if (results.length > 0) await redis.del(boardKey(matchId)).catch(() => {});
+  if (results.length > 0) await forgetBoards(matchId);
   return results;
 }
 
-const boardKey = (matchId) => key('leaderboard', matchId);
+/** Score the other questions too. True if the standings changed. */
+export async function settleQuestions(matchId) {
+  const scored = await settlePicks(matchId);
+  if (scored > 0) await forgetBoards(matchId);
+  return scored > 0;
+}
 
-const rankedQuery = (matchId) => prisma.$queryRaw`
-  SELECT RANK() OVER (ORDER BY SUM(s.points) DESC)::int AS rank, s."userId", u.name,
-         SUM(s.points)::int AS points, COUNT(*)::int AS predictions,
-         COUNT(*) FILTER (WHERE s.points = 10)::int AS exact
-  FROM "PredictionScore" s JOIN "User" u ON u.id = s."userId"
-  WHERE s."matchId" = ${matchId}
-  GROUP BY s."userId", u.name
-  ORDER BY points DESC, exact DESC, u.name
-  LIMIT 100`;
+/** Drop the cached tables for all games and for the game being played. */
+async function forgetBoards(matchId) {
+  const latest = await prisma.innings.findFirst({ where: { matchId }, orderBy: { number: 'desc' } });
+  const game = latest ? gameOf(latest.number) : 1;
+  const keys = [undefined, game, game - 1].filter((g) => g !== 0).map((g) => boardKey(matchId, g));
+  await redis.del(...keys).catch(() => {});
+}
 
-export async function getLeaderboard(matchId) {
-  const cached = await redis.get(boardKey(matchId)).catch(() => null);
+/** A game is one pair of innings: 1-2 are game 1, 3-4 are game 2. */
+const gameOf = (inningsNumber) => Math.ceil(inningsNumber / 2);
+
+const boardKey = (matchId, game) => key('leaderboard', matchId, game ?? 'all');
+
+/** Every fan's totals, for all games or for one, ranked. */
+function rankings(matchId, game) {
+  const [from, to] = game ? [game * 2 - 1, game * 2] : [1, INT_MAX];
+  return prisma.$queryRaw`
+    WITH scored AS (
+      SELECT s."userId", s.points, s.bonus, p."inningsNumber",
+             -- Misses at or after this over: none means it is part of the current streak.
+             COUNT(*) FILTER (WHERE s.points = 0)
+               OVER (PARTITION BY s."userId" ORDER BY p."inningsNumber" DESC, p.over DESC) AS misses
+      FROM "PredictionScore" s JOIN "Prediction" p ON p.id = s."predictionId"
+      WHERE s."matchId" = ${matchId} AND p."inningsNumber" BETWEEN ${from}::int AND ${to}::int),
+    overs AS (
+      SELECT "userId", SUM(points + bonus)::int AS points, COUNT(*)::int AS predictions,
+             COUNT(*) FILTER (WHERE points = ${POINTS.EXACT}::int)::int AS exact,
+             COUNT(*) FILTER (WHERE misses = 0)::int AS streak,
+             COUNT(DISTINCT ("inningsNumber" + 1) / 2)::int AS games
+      FROM scored GROUP BY "userId"),
+    questions AS (
+      SELECT "userId", SUM(points)::int AS points
+      FROM "Pick"
+      WHERE "matchId" = ${matchId} AND status = 'SCORED' AND "inningsNumber" BETWEEN ${from}::int AND ${to}::int
+      GROUP BY "userId"),
+    totals AS (
+      SELECT "userId", COALESCE(o.points, 0) + COALESCE(q.points, 0) AS points,
+             COALESCE(o.predictions, 0) AS predictions, COALESCE(o.exact, 0) AS exact,
+             COALESCE(o.streak, 0) AS streak, COALESCE(o.games, 0) AS games
+      FROM overs o FULL OUTER JOIN questions q USING ("userId"))
+    SELECT RANK() OVER (ORDER BY t.points DESC)::int AS rank, t."userId", u.name,
+           t.points, t.predictions, t.exact, t.streak, t.games
+    FROM totals t JOIN "User" u ON u.id = t."userId"
+    ORDER BY t.points DESC, t.exact DESC, u.name`;
+}
+
+export async function getLeaderboard(matchId, game) {
+  const cacheKey = boardKey(matchId, game);
+  const cached = await redis.get(cacheKey).catch(() => null);
   if (cached) return JSON.parse(cached);
-  const rows = await rankedQuery(matchId);
-  await redis.set(boardKey(matchId), JSON.stringify(rows), 'EX', 5).catch(() => {});
+  const rows = (await rankings(matchId, game)).slice(0, 100);
+  await redis.set(cacheKey, JSON.stringify(rows), 'EX', 5).catch(() => {});
   return rows;
 }
 
 /** A fan's own row, even when they are outside the visible top 100. */
-export async function getStanding(matchId, userId) {
-  const [row] = await prisma.$queryRaw`
-    WITH totals AS (
-      SELECT "userId", SUM(points)::int AS points, COUNT(*)::int AS predictions
-      FROM "PredictionScore" WHERE "matchId" = ${matchId} GROUP BY "userId")
-    SELECT (SELECT COUNT(*) + 1 FROM totals t WHERE t.points > me.points)::int AS rank, me.points, me.predictions
-    FROM totals me WHERE me."userId" = ${userId}::uuid`;
-  return row ?? null;
+export async function getStanding(matchId, userId, game) {
+  const row = (await rankings(matchId, game)).find((r) => r.userId === userId);
+  return row ? { rank: row.rank, points: row.points, predictions: row.predictions } : null;
 }

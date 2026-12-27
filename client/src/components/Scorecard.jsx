@@ -1,5 +1,6 @@
 import { ClipboardList } from 'lucide-react';
 import { useState } from 'react';
+import { PlayerName } from '@/components/PlayerName';
 import { EmptyState, QueryState } from '@/components/States';
 import { useScorecard } from '@/hooks/queries';
 import { cn, plural } from '@/lib/utils';
@@ -26,7 +27,7 @@ function InningsCard({ innings }) {
             {innings.batters.map((b) => (
               <tr key={b.playerId}>
                 <th scope="row" className="min-w-40 py-2.5 pr-2 text-left font-medium">
-                  {b.name}
+                  <PlayerName id={b.playerId}>{b.name}</PlayerName>
                   <span className={cn('block text-xs font-normal', b.isOut ? 'text-muted' : 'text-pitch')}>{b.dismissal ?? 'not out'}</span>
                 </th>
                 <td className={cn(cell, 'font-bold')}>{b.runs}</td><td className={cell}>{b.balls}</td><td className={cell}>{b.fours}</td><td className={cell}>{b.sixes}</td>
@@ -51,7 +52,7 @@ function InningsCard({ innings }) {
           <tbody className="divide-y divide-line/50">
             {innings.bowlers.map((b) => (
               <tr key={b.playerId}>
-                <th scope="row" className="min-w-40 py-2.5 pr-2 text-left font-medium">{b.name}</th>
+                <th scope="row" className="min-w-40 py-2.5 pr-2 text-left font-medium"><PlayerName id={b.playerId}>{b.name}</PlayerName></th>
                 <td className={cell}>{b.overs}</td><td className={cell}>{b.maidens}</td><td className={cell}>{b.runs}</td>
                 <td className={cn(cell, 'font-bold')}>{b.wickets}</td><td className={cn(cell, 'text-muted')}>{b.economy.toFixed(2)}</td>
               </tr>

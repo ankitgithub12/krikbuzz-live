@@ -3,8 +3,8 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import { EmptyState, QueryState } from '@/components/States';
 import { useScorecard } from '@/hooks/queries';
 
-const axis = { stroke: '#9AA9C9', fontSize: 12, tickLine: false, axisLine: false };
-const grid = <CartesianGrid vertical={false} stroke="#26355A" />;
+const axis = { stroke: '#3F4943', fontSize: 12, tickLine: false, axisLine: false };
+const grid = <CartesianGrid vertical={false} stroke="#BEC9C1" />;
 
 function ChartTooltip({ active, payload, label, unit }) {
   if (!active || !payload?.length) return null;
@@ -62,10 +62,10 @@ export function MatchStats({ matchId }) {
                 <LineChart data={rows} margin={{ left: -16, right: 8, top: 6 }}>
                   {grid}
                   <XAxis dataKey="over" {...axis} /><YAxis allowDecimals={false} {...axis} />
-                  <Tooltip content={<ChartTooltip unit="runs" />} cursor={{ stroke: '#9AA9C9' }} />
+                  <Tooltip content={<ChartTooltip unit="runs" />} cursor={{ stroke: '#3F4943' }} />
                   {innings.map((i, n) => (
                     <Line key={i.number} dataKey={`total${n}`} name={i.battingTeam.name} stroke={i.battingTeam.color} strokeWidth={2}
-                      dot={rows.length === 1} activeDot={{ r: 5, stroke: '#0E1830', strokeWidth: 2 }} isAnimationActive={false} />
+                      dot={rows.length === 1} activeDot={{ r: 5, stroke: '#FFFFFF', strokeWidth: 2 }} isAnimationActive={false} />
                   ))}
                 </LineChart>
               </ResponsiveContainer>
@@ -76,7 +76,7 @@ export function MatchStats({ matchId }) {
                 <BarChart data={rows} margin={{ left: -16, right: 8, top: 6 }} barGap={2}>
                   {grid}
                   <XAxis dataKey="over" {...axis} /><YAxis allowDecimals={false} {...axis} />
-                  <Tooltip content={<ChartTooltip unit="runs" />} cursor={{ fill: '#17233F' }} />
+                  <Tooltip content={<ChartTooltip unit="runs" />} cursor={{ fill: '#EBEFEA' }} />
                   {innings.map((i, n) => (
                     <Bar key={i.number} dataKey={`runs${n}`} name={i.battingTeam.name} fill={i.battingTeam.color} radius={[4, 4, 0, 0]} maxBarSize={18} isAnimationActive={false} />
                   ))}

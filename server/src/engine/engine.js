@@ -3,8 +3,9 @@ import { logger } from '../lib/logger.js';
 import { publish } from '../realtime/bus.js';
 import { bowlBall } from '../services/balls.js';
 import { enqueueCommentary } from '../services/commentary.js';
+import { alertOnBall, alertOnRanks } from '../services/push.js';
 import { refreshSnapshot } from '../services/matches.js';
-import { getLeaderboard, settlePredictions } from '../services/predictions.js';
+import { getLeaderboard, settlePredictions, settleQuestions } from '../services/predictions.js';
 
 /**
  * Bowls the demo match and announces what happened.
@@ -24,17 +25,21 @@ export function createEngine({ matchId, intervalMs, realtime }) {
     enqueueCommentary(event).catch((error) => logger.warn({ err: error.message }, 'commentary not queued'));
     const snapshot = await refreshSnapshot(matchId);
     await publish(matchId, { type: 'score', matchId, snapshot });
+    // Not awaited: a slow push service must not slow the game.
+    alertOnBall(matchId, event, snapshot).catch((error) => logger.warn({ err: error.message }, 'alerts not sent'));
     if ((event.isLegal && event.ball === BALLS_PER_OVER) || snapshot.innings.isComplete) await settle();
   }
 
   async function settle() {
     const results = await settlePredictions(matchId);
-    if (results.length === 0) return;
+    const answered = await settleQuestions(matchId);
+    if (results.length === 0 && !answered) return;
     for (const { userId, ...result } of results) {
       realtime.notifyUser(userId, { type: 'prediction', matchId, ...result });
     }
     const leaderboard = (await getLeaderboard(matchId)).slice(0, 10);
     await publish(matchId, { type: 'leaderboard', matchId, leaderboard });
+    alertOnRanks(matchId).catch((error) => logger.warn({ err: error.message }, 'rank alerts not sent'));
   }
 
   async function bowl(options = {}) {

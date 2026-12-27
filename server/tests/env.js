@@ -1,3 +1,8 @@
+import { generateKeyPairSync } from 'node:crypto';
+
+const vapid = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const { x, y } = vapid.publicKey.export({ format: 'jwk' });
+
 /** Tests use their own database and Redis database, never the development ones. */
 export const TEST_ENV = {
   NODE_ENV: 'test',
@@ -13,4 +18,10 @@ export const TEST_ENV = {
   COMMENTARY_AI_RPM: '100000',
   MODERATION_REQUIRED: 'true',
   TRUST_PROXY: '0',
+  VAPID_PUBLIC_KEY: Buffer.concat([Buffer.from([4]), Buffer.from(x, 'base64url'), Buffer.from(y, 'base64url')]).toString('base64url'),
+  VAPID_PRIVATE_KEY: vapid.privateKey.export({ format: 'jwk' }).d,
+  RESEND_API_KEY: 'test-mail-key',
+  MAIL_FROM: 'Krikbuzz <test@example.com>',
+  APP_URL: 'http://app.test',
+  GOOGLE_CLIENT_ID: 'test-google-client',
 };

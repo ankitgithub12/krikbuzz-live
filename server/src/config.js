@@ -33,6 +33,18 @@ const schema = z.object({
   GEMINI_TIMEOUT_MS: z.coerce.number().int().default(8000),
   COMMENTARY_AI_RPM: z.coerce.number().int().min(0).default(30),
   MODERATION_REQUIRED: flag(true),
+  /** Where the web app is served, for links sent by email. Defaults to the first CORS origin. */
+  APP_URL: optional,
+  VAPID_PUBLIC_KEY: optional,
+  VAPID_PRIVATE_KEY: optional,
+  VAPID_SUBJECT: z.string().default('mailto:admin@example.com'),
+  RESEND_API_KEY: optional,
+  MAIL_FROM: optional,
+  MAIL_API_URL: z.string().default('https://api.resend.com/emails'),
+  GOOGLE_CLIENT_ID: optional,
+  APPLE_CLIENT_ID: optional,
+  GOOGLE_JWKS_URL: z.string().default('https://www.googleapis.com/oauth2/v3/certs'),
+  APPLE_JWKS_URL: z.string().default('https://appleid.apple.com/auth/keys'),
 });
 
 const parsed = schema.safeParse(process.env);

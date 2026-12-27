@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { config } from '../config.js';
+import { config, MAX_BALL_INTERVAL_MS } from '../config.js';
 import { ApiError, notFound } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
 import { publish } from '../realtime/bus.js';
@@ -31,7 +31,7 @@ export async function getOverview(matchId) {
     // What this server process last saw, so it starts as unknown after a restart.
     chat: chatStatus(),
     answeredBy: answeredBy(),
-    ballIntervalMs: match.ballIntervalMs ?? config.BALL_INTERVAL_MS,
+    ballIntervalMs: Math.min(match.ballIntervalMs ?? config.BALL_INTERVAL_MS, MAX_BALL_INTERVAL_MS),
   };
 }
 

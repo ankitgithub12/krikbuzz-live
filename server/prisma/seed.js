@@ -25,6 +25,16 @@ async function seedAdmin() {
   return console.log(`Admin ready: ${email}`);
 }
 
+/** The login published in the README, so it is put right again on every start. */
+export const DEMO_FAN = { email: 'demo.fan@example.com', password: 'krikbuzz-demo-fan' };
+
+export async function ensureDemoFan() {
+  const { email, password } = DEMO_FAN;
+  const passwordHash = await bcrypt.hash(password, config.BCRYPT_ROUNDS);
+  const fan = { passwordHash, name: 'Demo Fan', role: 'FAN', mutedAt: null };
+  await prisma.user.upsert({ where: { email }, create: { email, ...fan }, update: fan });
+}
+
 export async function ensureAdmin({ email, password }) {
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing?.role === 'ADMIN' && (await bcrypt.compare(password, existing.passwordHash))) return;
@@ -41,6 +51,8 @@ if (import.meta.main) {
   await seedDemo();
   console.log('Demo match ready.');
   await seedAdmin();
+  await ensureDemoFan();
+  console.log(`Demo fan ready: ${DEMO_FAN.email}`);
   await prisma.$disconnect();
   process.exit(0);
 }

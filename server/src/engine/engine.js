@@ -1,4 +1,5 @@
 import { BALLS_PER_OVER } from '../domain/cricket.js';
+import { MAX_BALL_INTERVAL_MS } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { prisma } from '../lib/prisma.js';
 import { publish } from '../realtime/bus.js';
@@ -24,7 +25,7 @@ export function createEngine({ matchId, intervalMs, realtime }) {
   /** The admin's chosen gap between balls, read back so that every server follows it. */
   async function interval() {
     const match = await prisma.match.findUnique({ where: { id: matchId }, select: { ballIntervalMs: true } });
-    return match?.ballIntervalMs ?? intervalMs;
+    return Math.min(match?.ballIntervalMs ?? intervalMs, MAX_BALL_INTERVAL_MS);
   }
   const refreshPace = async () => {
     pace = await interval().catch(() => pace);

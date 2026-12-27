@@ -23,6 +23,6 @@
 
 **How (builder's calls)**
 - `User.mutedAt`, `Match.ballIntervalMs`: two additive, nullable columns.
-- Ball speed is stored so every server uses it: 1 to 10 seconds, default from `BALL_INTERVAL_MS`.
+- Ball speed is stored so every server uses it: 1 to 3 seconds, default from `BALL_INTERVAL_MS`.
 - AI status is what this server process last saw; it resets on restart.
 - Deleting removes the row (reactions go with it) and publishes `chat-removed`.

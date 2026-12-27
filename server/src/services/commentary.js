@@ -9,7 +9,7 @@ import { takeToken } from '../lib/rateLimit.js';
 import { createRedis } from '../lib/redis.js';
 import { publish } from '../realtime/bus.js';
 import { ballInclude, toBallEvent } from './balls.js';
-import { generateJson } from './gemini.js';
+import { generateJson, isAiConfigured } from './gemini.js';
 
 const QUEUE = 'commentary';
 /** Commentary this late is no longer worth a model call. */
@@ -36,7 +36,7 @@ const factsFor = (event) => ({
 
 async function writeLine(event) {
   const fallback = { text: fallbackCommentary(event), source: 'FALLBACK' };
-  if (!config.GEMINI_API_KEY || Date.now() - Date.parse(event.timestamp) > STALE_MS) return fallback;
+  if (!isAiConfigured() || Date.now() - Date.parse(event.timestamp) > STALE_MS) return fallback;
   try {
     if (await takeToken('commentary-ai', { limit: config.COMMENTARY_AI_RPM, windowMs: 60_000 })) return fallback;
     const facts = factsFor(event);

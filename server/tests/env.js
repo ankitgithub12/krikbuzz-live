@@ -12,6 +12,8 @@ export const TEST_ENV = {
   BCRYPT_ROUNDS: '4',
   AUTH_ATTEMPTS_PER_MINUTE: '100000',
   GEMINI_API_KEY: 'test-key',
+  // Off unless a test turns it on, whatever the developer's .env says.
+  OPENROUTER_API_KEY: '',
   GEMINI_MODEL: 'test-main',
   GEMINI_COMMENTARY_MODEL: 'test-commentary',
   GEMINI_TIMEOUT_MS: '1500',

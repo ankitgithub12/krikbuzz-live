@@ -29,6 +29,8 @@ Every setting is described in [.env.example](.env.example). The server refuses t
 | Ask the Match | Common questions are answered by backend logic, others get "cannot answer" |
 | Chat | Messages are refused with 503, because they cannot be moderated |
 
+**Backup provider.** Set `OPENROUTER_API_KEY` and, whenever Gemini fails (no credit, quota, outage or no key), moderation, Ask, commentary and summaries go to `OPENROUTER_MODEL` on [OpenRouter](https://openrouter.ai) instead. The same checks apply to its replies. A message Gemini's safety filter refuses is not passed on. Chat text and match facts are then sent to OpenRouter as well as Google.
+
 Set `MODERATION_REQUIRED=false` to fall back to the built-in word filter when Gemini is unavailable. Don't use that in public.
 
 A ball every 2.5 seconds is about 24 commentary requests a minute, which can exceed a free Gemini quota. Balls over the limit get rule-based lines. Commentary uses its own model so it does not use up the chat moderation quota. If the main model fails or is slow, moderation and Ask try the commentary model, twice, within the same `GEMINI_TIMEOUT_MS`.

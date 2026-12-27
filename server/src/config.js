@@ -33,6 +33,10 @@ const schema = z.object({
   GEMINI_MODEL: z.string().default('gemini-3.8-flash'),
   GEMINI_COMMENTARY_MODEL: z.string().default('gemini-3.5-flash-lite'),
   GEMINI_TIMEOUT_MS: z.coerce.number().int().default(8000),
+  /** Used only when Gemini fails or has no key. */
+  OPENROUTER_API_KEY: optional,
+  OPENROUTER_MODEL: z.string().default('google/gemini-3.5-flash-lite'),
+  OPENROUTER_BASE_URL: z.string().default('https://openrouter.ai/api/v1'),
   COMMENTARY_AI_RPM: z.coerce.number().int().min(0).default(30),
   MODERATION_REQUIRED: flag(true),
   /** Where the web app is served, for links sent by email. Defaults to the first CORS origin. */

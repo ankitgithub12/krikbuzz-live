@@ -1,7 +1,7 @@
 import { BALLS_PER_OVER } from '../domain/cricket.js';
 import { logger } from '../lib/logger.js';
 import { publish } from '../realtime/bus.js';
-import { bowlBall } from '../services/balls.js';
+import { bowlBall, restartGame } from '../services/balls.js';
 import { enqueueCommentary } from '../services/commentary.js';
 import { alertOnBall, alertOnRanks } from '../services/push.js';
 import { writeSummary } from '../services/summaries.js';
@@ -77,6 +77,11 @@ export function createEngine({ matchId, intervalMs, realtime }) {
       stopped = true;
       clearTimeout(timer);
       await inFlight;
+    },
+    async restart() {
+      await restartGame(matchId);
+      // The game just given up may have left answers to score.
+      await settle();
     },
     /** Tell clients about a pause or resume. */
     async announceStatus() {

@@ -76,7 +76,7 @@ Errors look like `{"error": {"code": "...", "message": "..."}}`. "Fan" means a `
 | `GET /api/matches/:id/chat` | Public | |
 | `POST /api/matches/:id/chat` | Fan | 422 blocked, 429 rate limited, 503 cannot be moderated |
 | `POST /api/matches/:id/ask` | Fan | `{answer}` |
-| `POST /api/matches/:id/simulate` | Admin | `{"action": "start" \| "pause" \| "bowl", "outcome": "SIX"}`. No body means start |
+| `POST /api/matches/:id/simulate` | Admin | `{"action": "start" \| "pause" \| "restart" \| "bowl", "outcome": "SIX"}`. No body means start. `restart` ends the game and begins the next, keeping all history |
 
 **Numbering.** `over` starts at 1, so the fifth over is `5`, and `overs` holds cricket notation such as `"4.3"`. Innings numbers keep counting as the demo loops: game N is innings 2N-1 and 2N. That is what keeps "one prediction per innings and over" true forever.
 

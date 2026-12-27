@@ -1,4 +1,4 @@
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,10 @@ export function AdminControls({ matchId }) {
       <Button variant={paused ? 'default' : 'outline'} disabled={simulate.isPending}
         onClick={() => run({ action: paused ? 'start' : 'pause' }, paused ? 'Match started' : 'Match paused')}>
         {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}{paused ? 'Start match' : 'Pause match'}
+      </Button>
+      <Button variant="outline" disabled={simulate.isPending}
+        onClick={() => window.confirm('End this game and start a new one? Everyone watching will see it.') && run({ action: 'restart' }, 'New game started')}>
+        <RotateCcw aria-hidden="true" />Restart match
       </Button>
       <label className="sr-only" htmlFor="outcome">Next delivery</label>
       <select id="outcome" value={outcome} onChange={(e) => setOutcome(e.target.value)} className="h-11 rounded-xl border border-line bg-night px-3 text-sm">

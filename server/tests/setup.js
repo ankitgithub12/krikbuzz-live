@@ -9,6 +9,8 @@ import { TEST_ENV } from './env.js';
  * Tests set `gemini.reply` to a function of ({model, prompt, system}).
  */
 export const gemini = { reply: () => ({ status: 503 }), requests: [] };
+/** The backup provider, which speaks the OpenAI wire format. */
+export const openrouter = { reply: () => ({ status: 503 }), requests: [] };
 
 /** Stand-ins for the mail API, Google's signing keys and a browser push service. */
 export const outbox = { mail: [], pushes: [] };
@@ -40,6 +42,21 @@ const server = http.createServer((req, res) => {
       outbox.mail.push(JSON.parse(raw));
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end('{}');
+    });
+  }
+  if (req.url === '/openrouter/chat/completions') {
+    req.on('data', (chunk) => (raw += chunk));
+    return req.on('end', async () => {
+      const body = JSON.parse(raw);
+      const [system, user] = body.messages;
+      const request = { model: body.model, system: system.content, prompt: user.content, key: req.headers.authorization };
+      openrouter.requests.push(request);
+      const { status = 200, json, finish = 'stop' } = await openrouter.reply(request);
+      res.writeHead(status, { 'content-type': 'application/json' });
+      if (status !== 200) return res.end(JSON.stringify({ error: { code: status, message: 'stub error' } }));
+      // Some models wrap JSON in a code fence even when asked not to.
+      const content = `\u0060\u0060\u0060json\n${JSON.stringify(json)}\n\u0060\u0060\u0060`;
+      return res.end(JSON.stringify({ choices: [{ finish_reason: finish, message: { role: 'assistant', content } }] }));
     });
   }
   req.on('data', (chunk) => (raw += chunk));

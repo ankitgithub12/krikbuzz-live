@@ -11,8 +11,8 @@ if (server.engines.size === 0) logger.warn('no matches in the database: run `npm
 if (!isAiConfigured()) {
   logger.warn(
     config.MODERATION_REQUIRED
-      ? 'GEMINI_API_KEY is not set: chat messages will be refused, commentary and answers use the rule-based fallback'
-      : 'GEMINI_API_KEY is not set: chat uses the word filter only, commentary and answers use the rule-based fallback',
+      ? 'No AI key is set: chat messages will be refused, commentary and answers use the rule-based fallback'
+      : 'No AI key is set: chat uses the word filter only, commentary and answers use the rule-based fallback',
   );
 }
 const worker = config.WORKER_INLINE ? startCommentaryWorker() : null;

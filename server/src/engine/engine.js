@@ -1,5 +1,6 @@
 import { BALLS_PER_OVER } from '../domain/cricket.js';
 import { logger } from '../lib/logger.js';
+import { prisma } from '../lib/prisma.js';
 import { publish } from '../realtime/bus.js';
 import { bowlBall, restartGame } from '../services/balls.js';
 import { enqueueCommentary } from '../services/commentary.js';
@@ -18,6 +19,16 @@ export function createEngine({ matchId, intervalMs, realtime }) {
   let timer = null;
   let stopped = true;
   let inFlight = Promise.resolve();
+  let pace = intervalMs;
+
+  /** The admin's chosen gap between balls, read back so that every server follows it. */
+  async function interval() {
+    const match = await prisma.match.findUnique({ where: { id: matchId }, select: { ballIntervalMs: true } });
+    return match?.ballIntervalMs ?? intervalMs;
+  }
+  const refreshPace = async () => {
+    pace = await interval().catch(() => pace);
+  };
 
   /** Runs only after the ball is committed. Nothing here can undo or delay it. */
   async function announce(event) {
@@ -59,14 +70,16 @@ export function createEngine({ matchId, intervalMs, realtime }) {
   function schedule(dueAt) {
     if (stopped) return;
     timer = setTimeout(() => {
-      inFlight = bowl({ onlyIfRunning: true, minGapMs: intervalMs * 0.8 })
+      inFlight = refreshPace()
+        .then(() => bowl({ onlyIfRunning: true, minGapMs: pace * 0.8 }))
         .catch((error) => logger.error({ err: error }, 'engine tick failed'))
-        .finally(() => schedule(Math.max(dueAt + intervalMs, Date.now())));
+        .finally(() => schedule(Math.max(dueAt + pace, Date.now())));
     }, Math.max(0, dueAt - Date.now()));
   }
 
   return {
     bowl,
+    interval,
     async start() {
       if (!stopped) return;
       stopped = false;

@@ -61,7 +61,12 @@ export function Layout() {
             ))}
           </nav>
           {user
-            ? <Link to="/profile" className="max-w-40 truncate py-3 text-label-lg">{user.name}</Link>
+            ? (
+              <div className="flex items-center gap-gutter-md">
+                {user.role === 'ADMIN' && <Button asChild variant="outline"><Link to="/admin">Admin</Link></Button>}
+                <Link to="/profile" className="max-w-40 truncate py-3 text-label-lg">{user.name}</Link>
+              </div>
+            )
             : <Button asChild><Link to="/login" state={{ from: pathname }}>Log in</Link></Button>}
         </div>
       </header>

@@ -80,6 +80,9 @@ export function useLiveMatch(matchId) {
         !old || old.some((m) => m.id === message.id) ? old : [...old, message].slice(-200),
       ),
     );
+    socket.on('chat-removed', ({ messageId }) =>
+      queryClient.setQueriesData({ queryKey: ['chat', matchId] }, (old) => old?.filter((m) => m.id !== messageId)),
+    );
     socket.on('summary', () => queryClient.invalidateQueries(keys('summaries')));
     socket.on('reaction', ({ messageId, reactions }) =>
       // Counts only: which ones are mine does not change when someone else reacts.

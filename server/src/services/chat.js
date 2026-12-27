@@ -35,6 +35,8 @@ export async function postMessage({ user, matchId, text, teamId = null }) {
   if (teamId && teamId !== match.homeTeamId && teamId !== match.awayTeamId) {
     throw new ApiError(400, 'INVALID_TEAM', 'That team is not playing in this match.');
   }
+  const sender = await prisma.user.findUnique({ where: { id: user.id }, select: { mutedAt: true } });
+  if (sender?.mutedAt) throw new ApiError(403, 'MUTED', 'An admin has turned off chat for your account.');
   // Counted before moderation, so blocked messages use up the allowance too.
   await enforceRateLimit(`chat:${user.id}`, CHAT_LIMIT, 'You can send 5 messages every 10 seconds.');
   const { decision } = await moderate(text);

@@ -3,6 +3,7 @@ import { Layout } from '@/components/Layout';
 import { RequireAuth } from '@/components/RequireAuth';
 import { EmptyState } from '@/components/States';
 import { Button } from '@/components/ui/button';
+import { AdminPage } from '@/pages/AdminPage';
 import { AuthPage } from '@/pages/AuthPage';
 import { ChatPage } from '@/pages/ChatPage';
 import { HomePage } from '@/pages/HomePage';
@@ -28,6 +29,7 @@ export const App = () => (
       <Route path="chat" element={<ChatPage />} />
       <Route element={<RequireAuth />}>
         <Route path="profile" element={<ProfilePage />} />
+        <Route path="admin" element={<AdminPage />} />
       </Route>
       <Route path="*" element={<EmptyState title="Page not found" action={<Button asChild><Link to="/">Go to the live match</Link></Button>} />} />
     </Route>

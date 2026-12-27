@@ -120,3 +120,33 @@ export const useAsk = (matchId) =>
 
 export const useSimulate = (matchId) =>
   useMutation({ mutationFn: (body) => api.post(matchUrl(matchId, 'simulate'), body) });
+
+export const useOverview = (matchId) =>
+  useQuery({ queryKey: ['admin-overview', matchId], queryFn: () => api.get(`/admin/matches/${matchId}/overview`), refetchInterval: 5_000 });
+
+export const useUsers = (search) =>
+  useQuery({ queryKey: ['admin-users', search], queryFn: () => api.get('/admin/users', { params: { search } }).then((d) => d.users) });
+
+export function useMute() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, muted }) => api.put(`/admin/users/${userId}/mute`, { muted }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
+  });
+}
+
+export function useRemoveMessage(matchId) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (messageId) => api.delete(`/admin/matches/${matchId}/messages/${messageId}`),
+    onSuccess: (_, messageId) => queryClient.setQueriesData({ queryKey: ['chat', matchId] }, (old) => old?.filter((m) => m.id !== messageId)),
+  });
+}
+
+export function useSetSpeed(matchId) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ballIntervalMs) => api.put(`/admin/matches/${matchId}/speed`, { ballIntervalMs }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-overview', matchId] }),
+  });
+}

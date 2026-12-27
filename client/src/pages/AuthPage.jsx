@@ -23,7 +23,7 @@ const Field = ({ label, hint, children, ...props }) => (
   </label>
 );
 
-const TAB = 'rounded-full px-gutter-md py-gutter-xs text-center text-label-md text-light-on-surface-variant aria-[current=page]:bg-light-primary aria-[current=page]:text-light-on-primary';
+const TAB = 'flex min-h-12 items-center justify-center rounded-full px-gutter-md text-label-lg text-light-on-surface-variant aria-[current=page]:bg-light-primary aria-[current=page]:text-light-on-primary';
 
 export function AuthPage({ mode }) {
   const isSignup = mode === 'signup';

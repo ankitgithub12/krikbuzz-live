@@ -17,6 +17,10 @@ const schema = {
 };
 const output = z.object({ decision: z.enum(['ALLOWED', 'BLOCKED']) });
 
+let lastCheck = 'unknown';
+/** 'ok', 'refusing', 'filter-only' or 'unknown', from the latest message that needed the model. */
+export const chatStatus = () => lastCheck;
+
 /** @returns {Promise<{decision: 'ALLOWED'|'BLOCKED', source: 'filter'|'ai'}>} */
 export async function moderate(text) {
   if (containsAbuse(text)) return { decision: 'BLOCKED', source: 'filter' };
@@ -28,12 +32,15 @@ export async function moderate(text) {
       schema,
       output,
     });
+    lastCheck = 'ok';
     return { decision, source: 'ai' };
   } catch (error) {
     if (error instanceof AiBlockedError) return { decision: 'BLOCKED', source: 'ai' };
     if (config.MODERATION_REQUIRED) {
+      lastCheck = 'refusing';
       throw new ApiError(503, 'MODERATION_UNAVAILABLE', 'Chat is paused because messages cannot be checked right now. Your message was not sent.');
     }
+    lastCheck = 'filter-only';
     logger.warn('moderation unavailable, used the word filter only');
     return { decision: 'ALLOWED', source: 'filter' };
   }

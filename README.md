@@ -105,6 +105,8 @@ Chat messages can carry a team, which is what the two "dugout" tabs filter on.
 Match alerts, password reset emails and Google or Apple sign-in stay off until their
 settings in `.env.example` are filled in.
 
+**Google sign-in.** In Google Cloud Console choose APIs & Services, then Credentials, and create an OAuth client ID of type *Web application*. Under *Authorised JavaScript origins* add `http://localhost`, `http://localhost:4000` and your live address. No redirect URI or client secret is needed. Put the ID in `.env` as `GOOGLE_CLIENT_ID` and restart the app.
+
 ## Limits
 
 | What | Limit |

@@ -30,6 +30,8 @@ export function createApp({ engines = new Map() } = {}) {
         'connect-src': ["'self'", ...google, ...apple],
       },
     },
+    // Google's button is refused unless it can tell which site is asking.
+    referrerPolicy: { policy: google.length ? 'strict-origin-when-cross-origin' : 'no-referrer' },
     crossOriginOpenerPolicy: { policy: google.length || apple.length ? 'same-origin-allow-popups' : 'same-origin' },
   }));
 

@@ -128,7 +128,7 @@ describe('moderation', () => {
   });
 
   it('sees through disguises but not into innocent words', () => {
-    for (const text of ['FUUUCK', 'f.u.c.k this', 'f u c k', 'b!tch', 'go kill yourself', 'fu\u200bck']) {
+    for (const text of ['you are a f u c k i n g idiot', 'u r a b.i.t.c.h', 'FUUUCK', 'f.u.c.k this', 'f u c k', 'b!tch', 'go kill yourself', 'fu\u200bck']) {
       expect(containsAbuse(text), text).toBe(true);
     }
     for (const text of ['Scunthorpe', 'What a class act', 'He was assassinated by that yorker', 'a b c d', 'Shot of the day!']) {

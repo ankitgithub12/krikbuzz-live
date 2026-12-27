@@ -35,7 +35,7 @@ const userRoom = (userId) => `user:${userId}`;
  * Both are receive-only: clients cannot write anything through a socket.
  */
 export async function createRealtime(httpServer) {
-  const io = new Server(httpServer, { path: PATH, cors: { origin: config.CORS_ORIGIN }, serveClient: false });
+  const io = new Server(httpServer, { path: PATH, cors: { origin: config.CORS_ORIGIN }, serveClient: false, maxHttpBufferSize: 10_000 });
   const adapterClients = [createRedis(), createRedis()];
   io.adapter(createAdapter(...adapterClients, { key: key('socket.io') }));
 
@@ -206,17 +206,20 @@ function routeUpgrades(httpServer, rawServer) {
   const socketIoListeners = httpServer.listeners('upgrade');
   httpServer.removeAllListeners('upgrade');
   httpServer.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url, 'http://localhost');
+    const refuse = () => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    let url;
+    try {
+      url = new URL(req.url, 'http://localhost');
+    } catch {
+      return refuse(); // thrown here, it would end the process
+    }
     const isRaw = url.pathname.replace(/\/$/, '') === PATH && !url.searchParams.has('EIO');
     if (!isRaw) {
       for (const listener of socketIoListeners) listener.call(httpServer, req, socket, head);
       return;
     }
     const parsed = readParams(url.searchParams.get('matchId'), url.searchParams.get('since'));
-    if (!parsed.success) {
-      socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-      return;
-    }
+    if (!parsed.success) return refuse();
     rawServer.handleUpgrade(req, socket, head, (ws) => rawServer.emit('connection', ws, parsed.data));
   });
 }
